@@ -1,0 +1,97 @@
+rules_version = '2';
+
+// TripSplit security rules.
+// - Only trip members can read a trip and its data.
+// - Joining requires a valid join code (a joinCodes/{code} document pointing at the trip).
+// - Admin-only: trip settings, closing the trip, managing members, rotating the join code.
+// - Stops and expenses can be written by any member while the trip is open.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function tripPath(t) { return /databases/$(database)/documents/trips/$(t); }
+    function memberPath(t, u) { return /databases/$(database)/documents/trips/$(t)/members/$(u); }
+    function isMember(t) { return signedIn() && exists(memberPath(t, request.auth.uid)); }
+    function isAdmin(t) {
+      return isMember(t) && get(memberPath(t, request.auth.uid)).data.role == 'admin';
+    }
+    function isOpen(t) { return get(tripPath(t)).data.status == 'open'; }
+
+    // True while the trip document is being created in the same batch by the caller.
+    function isFounderBatch(t) {
+      return signedIn() && !exists(tripPath(t))
+        && getAfter(tripPath(t)).data.createdBy == request.auth.uid;
+    }
+    function validCode(t, code) {
+      return get(/databases/$(database)/documents/joinCodes/$(code)).data.tripId == t;
+    }
+    function fresh(ms) {
+      return ms is number
+        && ms > request.time.toMillis() - 300000
+        && ms < request.time.toMillis() + 300000;
+    }
+
+    match /trips/{t} {
+      allow read: if isMember(t);
+      allow create: if signedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'open';
+      allow update: if isAdmin(t) && request.resource.data.createdBy == resource.data.createdBy;
+
+      match /members/{m} {
+        allow read: if isMember(t);
+        allow create: if signedIn() && (
+          // 1. founder becomes admin when creating the trip
+          (isFounderBatch(t) && m == request.auth.uid
+            && request.resource.data.role == 'admin' && request.resource.data.uid == request.auth.uid)
+          // 2. someone joins with a valid code
+          || (m == request.auth.uid
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.role == 'member'
+            && request.resource.data.leftAt == null
+            && fresh(request.resource.data.joinedAt)
+            && isOpen(t)
+            && validCode(t, request.resource.data.joinCode))
+          // 3. admin adds a person who has no account
+          || (isAdmin(t) && isOpen(t)
+            && request.resource.data.uid == null && request.resource.data.role == 'member')
+        );
+        allow update: if isAdmin(t)
+          || (m == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leftAt']));
+      }
+
+      match /stops/{s} {
+        allow read: if isMember(t);
+        allow create: if isFounderBatch(t) || (isMember(t) && isOpen(t));
+        allow update, delete: if isMember(t) && isOpen(t);
+      }
+
+      match /expenses/{e} {
+        allow read: if isMember(t);
+        allow create: if isMember(t) && isOpen(t)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.amount is int && request.resource.data.amount > 0;
+        allow update: if isMember(t) && isOpen(t)
+          && request.resource.data.amount is int && request.resource.data.amount > 0;
+        allow delete: if isMember(t) && isOpen(t)
+          && (isAdmin(t) || resource.data.createdBy == request.auth.uid);
+      }
+    }
+
+    // Join codes: readable by key only (no listing), writable by the trip's admin.
+    match /joinCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && (isAdmin(request.resource.data.tripId) || isFounderBatch(request.resource.data.tripId));
+      allow delete: if isAdmin(resource.data.tripId);
+    }
+
+    // Per-user list of trips they belong to.
+    match /users/{u}/trips/{t} {
+      allow read, write: if signedIn() && request.auth.uid == u;
+    }
+  }
+}
