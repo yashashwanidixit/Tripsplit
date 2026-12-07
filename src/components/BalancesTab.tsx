@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { Scale } from 'lucide-react'
 import { useTrip } from '../tripContext'
 import { computeBalances, settle } from '../lib/settle'
 import { Avatar, Empty } from './ui'
@@ -11,20 +12,20 @@ export default function BalancesTab() {
     return { bal, transfers, max: Math.max(1, ...Object.values(bal).map(Math.abs)) }
   }, [members, expenses])
 
-  if (expenses.length === 0) return <div className="card"><Empty icon="⚖️" title="Nothing to balance yet" hint="Balances appear once expenses are added." /></div>
+  if (expenses.length === 0) return <div className="card"><Empty icon={Scale} title="Nothing to balance yet" hint="Balances appear once expenses are added." /></div>
   const mine = bal[me.id] ?? 0
 
   return (
     <div className="stack lg">
       <div className={`card ${mine === 0 ? '' : mine > 0 ? 'tint' : 'warn'}`}>
-        <p className="muted small">Your position right now</p>
+        <p className="section-title" style={{ marginBottom: 4 }}>Your balance</p>
         <div className="kpi mono">{mine === 0 ? 'All square' : mine > 0 ? `You are owed ${fmt(mine)}` : `You owe ${fmt(-mine)}`}</div>
       </div>
 
       <section className="stack">
         <h2>Everyone</h2>
-        <div className="card list" style={{ padding: '0 16px' }}>
-          {members.map((m) => {
+        <div className="card list pad0">
+          {[...members].sort((a, b) => (bal[b.id] ?? 0) - (bal[a.id] ?? 0) || a.name.localeCompare(b.name)).map((m) => {
             const v = bal[m.id] ?? 0
             return (
               <div key={m.id} className="list-item">
@@ -46,11 +47,11 @@ export default function BalancesTab() {
       </section>
 
       <section className="stack">
-        <h2>If we settled now</h2>
+        <h2>Settle up now</h2>
         {transfers.length === 0 ? (
           <div className="banner ok">Everyone is settled up.</div>
         ) : (
-          <div className="card list" style={{ padding: '0 16px' }}>
+          <div className="card list pad0">
             {transfers.map((t, i) => (
               <div key={i} className="list-item">
                 <span className="grow"><strong>{nameOf(t.from)}</strong> pays <strong>{nameOf(t.to)}</strong></span>
@@ -59,7 +60,7 @@ export default function BalancesTab() {
             ))}
           </div>
         )}
-        <p className="muted small">Live view with the fewest possible payments. The final plan is on the Summary tab once the trip is closed.</p>
+        <p className="muted small">This is the fewest possible payments based on current balances. The final plan is on the Summary tab once the trip is closed.</p>
       </section>
     </div>
   )

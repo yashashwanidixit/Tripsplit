@@ -1,8 +1,9 @@
 import { lazy, Suspense, useState } from 'react'
+import { ArrowDown, ArrowUp, Map as MapIcon, Pencil, Plus } from 'lucide-react'
 import { useTrip } from '../tripContext'
 import { ConflictError, deleteStop, insertStop, moveStop, updateStop } from '../lib/db'
 import { estimateTravel, fmtHours, geocode, haversineKm } from '../lib/geocode'
-import { Empty, MODE_META, Modal, Spinner, useToast } from './ui'
+import { Empty, MODE_META, Modal, Spinner, useConfirm, useToast } from './ui'
 import type { Mode, Stop } from '../types'
 
 const MapView = lazy(() => import('./MapView'))
@@ -24,7 +25,7 @@ export default function RouteTab() {
       {hasCoords && (
         <div className="stack">
           <div className="row between">
-            <h3>Map</h3>
+            <h3 className="section-title">Map</h3>
             <button className="btn sm ghost" onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide' : 'Show'}</button>
           </div>
           {showMap && <Suspense fallback={<Spinner />}><MapView stops={stops} /></Suspense>}
@@ -32,7 +33,7 @@ export default function RouteTab() {
       )}
 
       {stops.length === 0 ? (
-        <div className="card"><Empty icon="🗺️" title="No stops yet" /></div>
+        <div className="card"><Empty icon={MapIcon} title="No stops yet" hint="Add a start and end to build the route." /></div>
       ) : (
         <div className="card">
           {stops.map((s, i) => {
@@ -50,27 +51,23 @@ export default function RouteTab() {
                   <div className="row between">
                     <div className="grow">
                       <strong>{s.name}</strong>{' '}
-                      {i === 0 && <span className="chip gray">start</span>}
-                      {i === stops.length - 1 && <span className="chip gray">end</span>}
-                      <div className="muted small">
-                        {s.arrival && <>Arrive {fmt(s.arrival)} </>}
-                        {s.departure && <>· Leave {fmt(s.departure)} </>}
-                        {s.nights != null && <>· {s.nights} night{s.nights === 1 ? '' : 's'}</>}
-                      </div>
+                      {i === 0 && <span className="chip gray">Start</span>}
+                      {i === stops.length - 1 && <span className="chip gray">End</span>}
+                      {meta(s).length > 0 && <div className="muted small">{meta(s).join(' · ')}</div>}
                       {s.notes && <div className="small" style={{ marginTop: 2 }}>{s.notes}</div>}
                     </div>
                     {editable && (
                       <div className="row" style={{ gap: 4 }}>
-                        <button className="icon-btn" aria-label={`Move ${s.name} up`} disabled={i === 0} onClick={() => run(() => moveStop(trip.id, stops, i, i - 1))}>↑</button>
-                        <button className="icon-btn" aria-label={`Move ${s.name} down`} disabled={i === stops.length - 1} onClick={() => run(() => moveStop(trip.id, stops, i, i + 1))}>↓</button>
-                        <button className="icon-btn" aria-label={`Edit ${s.name}`} onClick={() => setEdit({ stop: s, after: i })}>✎</button>
+                        <button className="icon-btn" aria-label={`Move ${s.name} up`} disabled={i === 0} onClick={() => run(() => moveStop(trip.id, stops, i, i - 1))}><ArrowUp size={16} /></button>
+                        <button className="icon-btn" aria-label={`Move ${s.name} down`} disabled={i === stops.length - 1} onClick={() => run(() => moveStop(trip.id, stops, i, i + 1))}><ArrowDown size={16} /></button>
+                        <button className="icon-btn" aria-label={`Edit ${s.name}`} onClick={() => setEdit({ stop: s, after: i })}><Pencil size={15} /></button>
                       </div>
                     )}
                   </div>
 
                   {next && (
                     <div className="leg">
-                      <span aria-hidden>{MODE_META[s.modeToNext].icon}</span>
+                      {(() => { const M = MODE_META[s.modeToNext].icon; return <M size={18} aria-hidden /> })()}
                       <select
                         aria-label={`Travel mode from ${s.name} to ${next.name}`}
                         value={s.modeToNext}
@@ -79,10 +76,14 @@ export default function RouteTab() {
                       >
                         {MODES.map((m) => <option key={m} value={m}>{MODE_META[m].label}</option>)}
                       </select>
-                      {est && <span className="muted small">≈ {est.km} km · {fmtHours(est.hours)}</span>}
-                      {editable && (
-                        <button className="btn sm ghost" style={{ marginLeft: 'auto' }} onClick={() => setEdit({ stop: null, after: i })}>＋ Stop</button>
-                      )}
+                      {est && <span className="muted small">About {est.km} km · {fmtHours(est.hours)}</span>}
+                    </div>
+                  )}
+                  {next && editable && (
+                    <div style={{ paddingBottom: 14 }}>
+                      <button className="btn link small" onClick={() => setEdit({ stop: null, after: i })}>
+                        <Plus size={14} aria-hidden /> Insert stop after {s.name}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -90,7 +91,7 @@ export default function RouteTab() {
             )
           })}
           {editable && (
-            <button className="btn ghost block" style={{ marginTop: 12 }} onClick={() => setEdit({ stop: null, after: stops.length - 1 })}>＋ Add stop at the end</button>
+            <button className="btn ghost block" style={{ marginTop: 12 }} onClick={() => setEdit({ stop: null, after: stops.length - 1 })}><Plus size={16} aria-hidden /> Add stop at the end</button>
           )}
         </div>
       )}
@@ -101,6 +102,13 @@ export default function RouteTab() {
   )
 }
 
+const meta = (s: Stop): string[] =>
+  [
+    s.arrival ? `Arrive ${fmt(s.arrival)}` : '',
+    s.departure ? `Depart ${fmt(s.departure)}` : '',
+    s.nights != null ? `${s.nights} night${s.nights === 1 ? '' : 's'}` : '',
+  ].filter(Boolean)
+
 const fmt = (dt: string) => {
   const d = new Date(dt)
   return isNaN(+d) ? dt : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -109,6 +117,7 @@ const fmt = (dt: string) => {
 function StopForm({ stop, after, onClose }: { stop: Stop | null; after: number; onClose: () => void }) {
   const { trip, stops } = useTrip()
   const toast = useToast()
+  const confirm = useConfirm()
   const [name, setName] = useState(stop?.name ?? '')
   const [arrival, setArrival] = useState(stop?.arrival ?? '')
   const [departure, setDeparture] = useState(stop?.departure ?? '')
@@ -146,7 +155,7 @@ function StopForm({ stop, after, onClose }: { stop: Stop | null; after: number; 
   const remove = async () => {
     if (!stop) return
     if (stops.length <= 2) return setErr('A route needs at least a start and an end.')
-    if (!confirm(`Remove ${stop.name} from the route?`)) return
+    if (!(await confirm({ title: `Remove ${stop.name}?`, body: 'The stop is removed from the route for everyone. Expenses are not affected.', confirmLabel: 'Remove', danger: true }))) return
     setBusy(true)
     try { await deleteStop(trip.id, stop.id); toast('Stop removed'); onClose() } catch (e) { setErr((e as Error).message); setBusy(false) }
   }

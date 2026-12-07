@@ -58,6 +58,12 @@ describe('firestore rules', () => {
     await assertFails(updateDoc(doc(b, 'trips', T), { status: 'closed' }))
     await assertFails(updateDoc(doc(b, 'trips', T, 'members', 'alice'), { leftAt: 1 }))
     await assertFails(updateDoc(doc(b, 'trips', T, 'members', 'bob'), { role: 'admin' }))
+    // profile rename: own name only, non-empty, and nothing else in the same write
+    await assertSucceeds(updateDoc(doc(b, 'trips', T, 'members', 'bob'), { name: 'Bobby' }))
+    await assertFails(updateDoc(doc(b, 'trips', T, 'members', 'bob'), { name: '' }))
+    await assertFails(updateDoc(doc(b, 'trips', T, 'members', 'bob'), { name: 'x'.repeat(61) }))
+    await assertFails(updateDoc(doc(b, 'trips', T, 'members', 'bob'), { name: 'Bobby', role: 'admin' }))
+    await assertFails(updateDoc(doc(b, 'trips', T, 'members', 'alice'), { name: 'Hacked' }))
     await assertSucceeds(updateDoc(doc(b, 'trips', T, 'members', 'bob'), { leftAt: Date.now() }))
   })
 

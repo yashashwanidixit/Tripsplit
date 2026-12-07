@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { ArrowRight, Luggage, Plus } from 'lucide-react'
 import { onSnapshot, doc } from 'firebase/firestore'
 import { useAuth } from '../auth'
 import { db } from '../firebase'
@@ -20,8 +21,8 @@ function TripCard({ id }: { id: string }) {
       <div className="card row between">
         <div className="grow">
           <h3>{trip.name}</h3>
-          <p className="muted small">{trip.origin} → {trip.destination}</p>
-          <p className="muted small">{fmtDay(trip.startDate)} – {fmtDay(trip.endDate)} · {trip.currency}</p>
+          <p className="muted small row" style={{ gap: 6 }}>{trip.origin} <ArrowRight size={13} aria-hidden /> {trip.destination}</p>
+          <p className="muted small">{fmtDay(trip.startDate)} to {fmtDay(trip.endDate)} · {trip.currency}</p>
         </div>
         <span className={`chip ${trip.status === 'open' ? 'good' : 'gray'}`}>{trip.status === 'open' ? 'Open' : 'Closed'}</span>
       </div>
@@ -68,10 +69,10 @@ export default function Home() {
     <div className="container stack lg">
       <div className="row between">
         <div>
-          <h1>Hi{name ? `, ${name.split(' ')[0]}` : ''} 👋</h1>
-          <p className="muted">Your trips</p>
+          <h1>Your trips</h1>
+          <p className="muted small">{name ? `Signed in as ${name}` : 'Plan, track and settle'}</p>
         </div>
-        <button className="btn" onClick={() => setShowNew(true)}>＋ New trip</button>
+        <button className="btn" onClick={() => setShowNew(true)}><Plus size={16} aria-hidden /> New trip</button>
       </div>
 
       {err && <ErrorBox error={err} />}
@@ -79,7 +80,7 @@ export default function Home() {
         <Skeletons />
       ) : ids.length === 0 ? (
         <div className="card">
-          <Empty icon="🧳" title="No trips yet" hint="Create one, join with a code, or load the sample trip to explore.">
+          <Empty icon={Luggage} title="No trips yet" hint="Create a trip, join one with a code, or load the demo trip to see how it works.">
             <button className="btn ghost" disabled={busy} onClick={demo}>Load demo trip</button>
           </Empty>
         </div>
@@ -88,13 +89,16 @@ export default function Home() {
       )}
 
       <div className="card stack">
-        <h3>Join a trip</h3>
+        <div>
+          <h3>Join a trip</h3>
+          <p className="small muted">Enter the code your trip admin shared.</p>
+        </div>
         <div className="row">
-          <input placeholder="Join code, e.g. K7M2QX" value={code} onChange={(e) => setCode(e.target.value)} maxLength={12} aria-label="Join code" style={{ textTransform: 'uppercase' }} />
+          <input placeholder="Join code, e.g. K7M2QX" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={12} aria-label="Join code" autoCapitalize="characters" autoComplete="off" />
           <button className="btn" disabled={busy || code.trim().length < 4} onClick={join}>Join</button>
         </div>
         {ids && ids.length > 0 && (
-          <button className="btn ghost sm" disabled={busy} onClick={demo}>Load demo trip</button>
+          <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={demo}>Load demo trip</button>
         )}
       </div>
 

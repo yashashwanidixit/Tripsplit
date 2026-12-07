@@ -1,4 +1,18 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Bike, Bus, Car, Footprints, Plane, TrainFront, X, Compass, Bed, Utensils, Ticket, ShoppingBag, Package, Route as RouteIcon,
+  type LucideIcon,
+} from 'lucide-react'
+
+export function Logo({ size = 20 }: { size?: number }) {
+  return (
+    <span className="logo">
+      <span className="logo-mark"><Compass size={size} strokeWidth={2.2} aria-hidden /></span>
+      <span>TripSplit</span>
+    </span>
+  )
+}
 
 export function Spinner({ label = 'Loading' }: { label?: string }) {
   return <div className="spinner" role="status" aria-label={label} />
@@ -12,13 +26,13 @@ export function Skeletons({ n = 3 }: { n?: number }) {
   )
 }
 
-export function Empty({ icon, title, hint, children }: { icon: string; title: string; hint?: string; children?: ReactNode }) {
+export function Empty({ icon: Icon = RouteIcon, title, hint, children }: { icon?: LucideIcon; title: string; hint?: string; children?: ReactNode }) {
   return (
     <div className="empty">
-      <div className="big" aria-hidden>{icon}</div>
-      <h3 style={{ color: 'var(--ink)', marginTop: 6 }}>{title}</h3>
-      {hint && <p className="small" style={{ marginTop: 4 }}>{hint}</p>}
-      {children && <div style={{ marginTop: 12 }}>{children}</div>}
+      <div className="empty-icon" aria-hidden><Icon size={22} strokeWidth={1.8} /></div>
+      <h3>{title}</h3>
+      {hint && <p className="small muted">{hint}</p>}
+      {children && <div style={{ marginTop: 14 }}>{children}</div>}
     </div>
   )
 }
@@ -33,32 +47,71 @@ export function ErrorBox({ error, onRetry }: { error: string; onRetry?: () => vo
 }
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
+    document.body.style.overflow = 'hidden'
+    ref.current?.focus()
+    return () => {
+      window.removeEventListener('keydown', h)
+      document.body.style.overflow = ''
+      prev?.focus?.()
+    }
   }, [onClose])
-  return (
+  // Rendered into <body> so no ancestor stacking context (e.g. the sticky header) can trap it below other layers.
+  return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="row between" style={{ marginBottom: 12 }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
+        <div className="row between modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
-export function Avatar({ name }: { name: string }) {
+export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   const hue = [...name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360
   return (
-    <span className="avatar" style={{ background: `hsl(${hue} 45% 38%)` }} aria-hidden>
+    <span className="avatar" style={{ background: `hsl(${hue} 32% 40%)`, width: size, height: size, fontSize: size * 0.4 }} aria-hidden>
       {(name.trim()[0] ?? '?').toUpperCase()}
     </span>
   )
 }
+
+/* ---------------------------- in-app confirm ---------------------------- */
+
+interface ConfirmOpts { title: string; body?: string; confirmLabel?: string; danger?: boolean }
+type ConfirmFn = (o: ConfirmOpts) => Promise<boolean>
+const ConfirmCtx = createContext<ConfirmFn>(async () => false)
+export const useConfirm = () => useContext(ConfirmCtx)
+
+export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<(ConfirmOpts & { resolve: (v: boolean) => void }) | null>(null)
+  const ask = useCallback<ConfirmFn>((o) => new Promise((resolve) => setState({ ...o, resolve })), [])
+  const done = (v: boolean) => { state?.resolve(v); setState(null) }
+  return (
+    <ConfirmCtx.Provider value={ask}>
+      {children}
+      {state && (
+        <Modal title={state.title} onClose={() => done(false)}>
+          {state.body && <p className="muted" style={{ marginBottom: 16 }}>{state.body}</p>}
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn ghost" onClick={() => done(false)}>Cancel</button>
+            <button className={`btn ${state.danger ? 'danger' : ''}`} onClick={() => done(true)}>{state.confirmLabel ?? 'Confirm'}</button>
+          </div>
+        </Modal>
+      )}
+    </ConfirmCtx.Provider>
+  )
+}
+
+/* -------------------------------- toasts -------------------------------- */
 
 const ToastCtx = createContext<(m: string) => void>(() => {})
 export const useToast = () => useContext(ToastCtx)
@@ -68,7 +121,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((m: string) => setMsg(m), [])
   useEffect(() => {
     if (!msg) return
-    const t = setTimeout(() => setMsg(null), 2600)
+    const t = setTimeout(() => setMsg(null), 3000)
     return () => clearTimeout(t)
   }, [msg])
   return (
@@ -79,20 +132,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
-export const MODE_META: Record<string, { icon: string; label: string }> = {
-  car: { icon: '🚗', label: 'Car / cab' },
-  bus: { icon: '🚌', label: 'Bus' },
-  train: { icon: '🚆', label: 'Train' },
-  flight: { icon: '✈️', label: 'Flight' },
-  bike: { icon: '🏍️', label: 'Bike / two-wheeler' },
-  walk: { icon: '🚶', label: 'Walking' },
+/* ------------------------------ metadata -------------------------------- */
+
+export const MODE_META: Record<string, { icon: LucideIcon; label: string }> = {
+  car: { icon: Car, label: 'Car / cab' },
+  bus: { icon: Bus, label: 'Bus' },
+  train: { icon: TrainFront, label: 'Train' },
+  flight: { icon: Plane, label: 'Flight' },
+  bike: { icon: Bike, label: 'Bike / two-wheeler' },
+  walk: { icon: Footprints, label: 'Walking' },
 }
 
-export const CAT_META: Record<string, { icon: string; label: string; color: string }> = {
-  stay: { icon: '🏨', label: 'Stay', color: '#0f766e' },
-  food: { icon: '🍽️', label: 'Food', color: '#f59e0b' },
-  transport: { icon: '🚕', label: 'Transport', color: '#2563eb' },
-  activities: { icon: '🎟️', label: 'Activities', color: '#9333ea' },
-  shopping: { icon: '🛍️', label: 'Shopping', color: '#db2777' },
-  other: { icon: '📦', label: 'Other', color: '#64748b' },
+export const CAT_META: Record<string, { icon: LucideIcon; label: string; color: string }> = {
+  stay: { icon: Bed, label: 'Stay', color: '#2f6f73' },
+  food: { icon: Utensils, label: 'Food', color: '#c0782b' },
+  transport: { icon: Car, label: 'Transport', color: '#3b64a8' },
+  activities: { icon: Ticket, label: 'Activities', color: '#7a5aa6' },
+  shopping: { icon: ShoppingBag, label: 'Shopping', color: '#b4546f' },
+  other: { icon: Package, label: 'Other', color: '#6b7785' },
 }

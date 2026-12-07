@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Plus, Receipt } from 'lucide-react'
 import { useTrip } from '../tripContext'
 import { addExpense, deleteExpense, updateExpense, ConflictError } from '../lib/db'
 import { CATEGORIES } from '../lib/analysis'
@@ -6,7 +7,7 @@ import { equalSplit, validateExact } from '../lib/split'
 import { isEligible } from '../lib/eligibility'
 import { fmtDay, today, toDay } from '../lib/dates'
 import { parseAmount, toMajorString } from '../lib/money'
-import { CAT_META, Empty, Modal, useToast } from './ui'
+import { CAT_META, Empty, Modal, useConfirm, useToast } from './ui'
 import type { Category, Expense, SplitType } from '../types'
 
 export default function ExpensesTab() {
@@ -24,23 +25,25 @@ export default function ExpensesTab() {
     <div className="stack lg">
       {groups.length === 0 ? (
         <div className="card">
-          <Empty icon="🧾" title="No expenses yet" hint="Add the first one. Pre-booked costs like hotels can be entered up front.">
-            {editable && <button className="btn" onClick={() => setEditing('new')}>Add expense</button>}
+          <Empty icon={Receipt} title="No expenses yet" hint="Add the first one. Pre-booked costs such as hotels can be entered up front.">
+            {editable && <button className="btn" onClick={() => setEditing('new')}><Plus size={16} aria-hidden /> Add expense</button>}
           </Empty>
         </div>
       ) : groups.map(([day, list]) => (
         <section key={day} className="stack">
           <div className="row between">
-            <h3 className="muted">{fmtDay(day)}</h3>
+            <h3 className="section-title">{fmtDay(day)}</h3>
             <span className="muted small mono">{fmt(list.reduce((s, e) => s + e.amount, 0))}</span>
           </div>
-          <div className="card list" style={{ padding: '0 16px' }}>
-            {list.map((e) => (
-              <button key={e.id} className="list-item" style={{ width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer' }} onClick={() => setEditing(e)}>
-                <span style={{ fontSize: '1.5rem' }} aria-hidden>{CAT_META[e.category].icon}</span>
+          <div className="card list pad0">
+            {list.map((e) => {
+              const Cat = CAT_META[e.category]
+              return (
+              <button key={e.id} className="list-item" onClick={() => setEditing(e)}>
+                <span className="cat-ic" style={{ background: Cat.color + '1a', color: Cat.color }} aria-hidden><Cat.icon size={18} strokeWidth={1.9} /></span>
                 <span className="grow">
                   <strong>{e.title}</strong>{' '}
-                  {e.fixed && <span className="chip warn">fixed</span>}
+                  {e.fixed && <span className="chip warn">Fixed</span>}
                   <br />
                   <span className="muted small">
                     {nameOf(e.paidBy)} paid · split {Object.keys(e.shares).length === members.length ? 'among all' : `among ${Object.keys(e.shares).length}`}
@@ -48,13 +51,14 @@ export default function ExpensesTab() {
                 </span>
                 <strong className="mono">{fmt(e.amount)}</strong>
               </button>
-            ))}
+              )
+            })}
           </div>
         </section>
       ))}
 
       {editable && (
-        <button className="btn fab" onClick={() => setEditing('new')} aria-label="Add expense">＋ Expense</button>
+        <button className="btn fab" onClick={() => setEditing('new')} aria-label="Add expense"><Plus size={18} aria-hidden /> Add expense</button>
       )}
       {editing && <ExpenseForm existing={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </div>
@@ -64,6 +68,7 @@ export default function ExpensesTab() {
 function ExpenseForm({ existing, onClose }: { existing: Expense | null; onClose: () => void }) {
   const { trip, members, me, isAdmin, uid, editable, nameOf, fmt } = useTrip()
   const toast = useToast()
+  const confirm = useConfirm()
   const cur = trip.currency
   const clampDay = (d: string) => (d < trip.startDate ? trip.startDate : d > trip.endDate ? trip.endDate : d)
 
@@ -137,7 +142,8 @@ function ExpenseForm({ existing, onClose }: { existing: Expense | null; onClose:
   }
 
   const remove = async () => {
-    if (!existing || !confirm('Delete this expense?')) return
+    if (!existing) return
+    if (!(await confirm({ title: 'Delete this expense?', body: `"${existing.title}" will be removed and balances will update for everyone.`, confirmLabel: 'Delete', danger: true }))) return
     setBusy(true)
     try {
       await deleteExpense(trip.id, existing.id)
@@ -167,7 +173,7 @@ function ExpenseForm({ existing, onClose }: { existing: Expense | null; onClose:
         <div className="row wrap" role="radiogroup" aria-label="Category">
           {CATEGORIES.map((c) => (
             <button type="button" key={c} role="radio" aria-checked={category === c} className={`btn sm ${category === c ? '' : 'ghost'}`} onClick={() => setCategory(c)}>
-              {CAT_META[c].icon} {CAT_META[c].label}
+              {(() => { const I = CAT_META[c].icon; return <I size={15} aria-hidden /> })()} {CAT_META[c].label}
             </button>
           ))}
         </div>
@@ -180,12 +186,12 @@ function ExpenseForm({ existing, onClose }: { existing: Expense | null; onClose:
 
         <label className="row" style={{ fontSize: '.9rem' }}>
           <input type="checkbox" checked={fixed} onChange={(e) => setFixed(e.target.checked)} />
-          Fixed / pre-booked cost (hotel, rental, tickets)
+          Fixed or pre-booked cost (hotel, rental, tickets)
         </label>
 
         <div>
-          <div className="row between" style={{ marginBottom: 6 }}>
-            <strong>Split</strong>
+          <div className="row between" style={{ marginBottom: 8 }}>
+            <strong>Split between</strong>
             <div className="seg" style={{ width: 200 }}>
               <button type="button" className={splitType === 'equal' ? 'on' : ''} onClick={() => setSplitType('equal')}>Equal</button>
               <button type="button" className={splitType === 'exact' ? 'on' : ''} onClick={() => { setSplitType('exact'); fillEqual() }}>Exact</button>
@@ -201,7 +207,7 @@ function ExpenseForm({ existing, onClose }: { existing: Expense | null; onClose:
                   <input type="checkbox" checked={on} disabled={locked} onChange={() => toggle(m.id)} />
                   <span className="grow">
                     {m.name}
-                    {!ok && <span className="chip warn" style={{ marginLeft: 6 }}>{toDay(m.joinedAt) > date ? `joined ${fmtDay(toDay(m.joinedAt))}` : `left ${fmtDay(toDay(m.leftAt!))}`}</span>}
+                    {!ok && <span className="chip warn" style={{ marginLeft: 6 }}>{toDay(m.joinedAt) > date ? `Joined ${fmtDay(toDay(m.joinedAt))}` : `Left ${fmtDay(toDay(m.leftAt!))}`}</span>}
                   </span>
                   {on && splitType === 'equal' && total != null && (
                     <span className="muted small mono">{fmt(equalSplit(total, selected, title.trim() + date)[m.id] ?? 0)}</span>

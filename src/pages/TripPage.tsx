@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { ArrowRight, Map as MapIcon, PieChart, Receipt, Scale, Users, type LucideIcon } from 'lucide-react'
 import { useAuth } from '../auth'
 import { watchExpenses, watchMembers, watchStops, watchTrip } from '../lib/db'
 import { fmtDay } from '../lib/dates'
@@ -12,14 +13,14 @@ import BalancesTab from '../components/BalancesTab'
 import PeopleTab from '../components/PeopleTab'
 const SummaryTab = lazy(() => import('../components/SummaryTab'))
 
-const TABS = [
-  { id: 'expenses', icon: '🧾', label: 'Expenses' },
-  { id: 'route', icon: '🗺️', label: 'Route' },
-  { id: 'balances', icon: '⚖️', label: 'Balances' },
-  { id: 'people', icon: '👥', label: 'People' },
-  { id: 'summary', icon: '📊', label: 'Summary' },
-] as const
-type TabId = (typeof TABS)[number]['id']
+const TABS: { id: string; icon: LucideIcon; label: string }[] = [
+  { id: 'expenses', icon: Receipt, label: 'Expenses' },
+  { id: 'route', icon: MapIcon, label: 'Route' },
+  { id: 'balances', icon: Scale, label: 'Balances' },
+  { id: 'people', icon: Users, label: 'People' },
+  { id: 'summary', icon: PieChart, label: 'Summary' },
+]
+type TabId = 'expenses' | 'route' | 'balances' | 'people' | 'summary'
 
 export default function TripPage() {
   const { id = '' } = useParams()
@@ -56,8 +57,11 @@ export default function TripPage() {
     if (!trip || !members || !stops || !expenses) return null
     const me = members.find((m) => m.id === user!.uid)
     if (!me) return null
+    const sorted = [...members].sort(
+      (a, b) => (a.role === b.role ? 0 : a.role === 'admin' ? -1 : 1) || a.joinedAt - b.joinedAt || a.name.localeCompare(b.name),
+    )
     return {
-      trip, members, stops, expenses, me, uid: user!.uid,
+      trip, members: sorted, stops, expenses, me, uid: user!.uid,
       isAdmin: me.role === 'admin',
       editable: trip.status === 'open',
       nameOf: buildNameOf(members),
@@ -88,21 +92,24 @@ export default function TripPage() {
     <TripCtx.Provider value={data}>
       <div className="container stack">
         {!online && <div className="banner err" role="status">You are offline. Changes will sync when you reconnect.</div>}
-        <div className="row between wrap">
+        <div className="row between wrap trip-head">
           <div>
             <h1>{t.name}</h1>
-            <p className="muted small">
-              {data.stops[0]?.name ?? t.origin} → {data.stops[data.stops.length - 1]?.name ?? t.destination} · {fmtDay(t.startDate)} – {fmtDay(t.endDate)}
+            <p className="muted small row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {data.stops[0]?.name ?? t.origin} <ArrowRight size={13} aria-hidden /> {data.stops[data.stops.length - 1]?.name ?? t.destination}
+              <span aria-hidden>·</span> {fmtDay(t.startDate)} to {fmtDay(t.endDate)}
             </p>
           </div>
-          <span className={`chip ${t.status === 'open' ? 'good' : 'gray'}`}>{t.status === 'open' ? '● Live' : 'Closed'}</span>
+          {t.status === 'open'
+            ? <span className="chip good"><span className="dot-live" /> Open</span>
+            : <span className="chip gray">Closed</span>}
         </div>
         {!data.editable && <div className="banner info">This trip is closed. Everything is read-only{data.isAdmin ? ' unless you reopen it from Summary' : ''}.</div>}
 
         <nav className="tabs" aria-label="Trip sections">
           {TABS.map((x) => (
-            <button key={x.id} className={tab === x.id ? 'on' : ''} onClick={() => setTab(x.id)} aria-current={tab === x.id}>
-              <span className="ic" aria-hidden>{x.icon}</span>{x.label}
+            <button key={x.id} className={tab === x.id ? 'on' : ''} onClick={() => setTab(x.id as TabId)} aria-current={tab === x.id ? 'page' : undefined}>
+              <x.icon size={19} strokeWidth={tab === x.id ? 2.2 : 1.8} aria-hidden />{x.label}
             </button>
           ))}
         </nav>

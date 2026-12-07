@@ -1,7 +1,8 @@
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth'
 import { configured } from './firebase'
-import { Spinner } from './components/ui'
+import { Logo, Spinner } from './components/ui'
+import { ProfileButton } from './components/ProfileMenu'
 import Login from './pages/Login'
 import Home from './pages/Home'
 import Join from './pages/Join'
@@ -19,7 +20,7 @@ function SetupNeeded() {
 }
 
 export default function App() {
-  const { user, loading, logout } = useAuth()
+  const { user, loading } = useAuth()
   const loc = useLocation()
   if (!configured) return <SetupNeeded />
   if (loading) return <Spinner />
@@ -27,11 +28,11 @@ export default function App() {
   return (
     <>
       <header className="app-bar">
-        <Link to="/">🧭 TripSplit</Link>
-        <span className="grow" />
-        {user && (
-          <button className="btn sm ghost" onClick={() => logout()}>Sign out</button>
-        )}
+        <div className="app-bar-inner">
+          <Link to="/" style={{ textDecoration: "none" }} aria-label="TripSplit home"><Logo /></Link>
+          <span className="grow" />
+          {user && <ProfileButton />}
+        </div>
       </header>
       <Routes>
         <Route path="/login" element={user ? <Navigate to={(loc.state as { from?: string } | null)?.from ?? '/'} replace /> : <Login />} />

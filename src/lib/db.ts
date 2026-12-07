@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, writeBatch, deleteDoc, setDoc,
+  collection, doc, getDoc, getDocs, onSnapshot, updateDoc, orderBy, query, runTransaction, writeBatch, deleteDoc, setDoc,
   type DocumentData, type Query, type Unsubscribe,
 } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -64,12 +64,14 @@ export async function createTrip(uid: string, displayName: string, input: NewTri
     const id = doc(collection(db, 'trips')).id
     const code = makeCode()
     const now = Date.now()
+    // The founder is on the trip from its first day, even if the trip is created after it has started.
+    const founderJoined = Math.min(now, new Date(`${input.startDate}T12:00:00`).getTime())
     const batch = writeBatch(db)
     batch.set(tripRef(id), {
       ...input, status: 'open', createdBy: uid, joinCode: code, createdAt: now, closedAt: null,
     })
     batch.set(doc(db, 'trips', id, 'members', uid), {
-      uid, name: displayName, role: 'admin', joinedAt: now, leftAt: null,
+      uid, name: displayName, role: 'admin', joinedAt: founderJoined, leftAt: null,
     })
     const s1 = doc(sub(id, 'stops'))
     const s2 = doc(sub(id, 'stops'))
@@ -132,6 +134,18 @@ export async function isAlreadyMember(tripId: string, uid: string): Promise<bool
   } catch {
     return false
   }
+}
+
+/* ------------------------------- profile ------------------------------- */
+
+/** Update the member record that belongs to this user in every trip they are part of. */
+export async function renameEverywhere(uid: string, name: string): Promise<{ updated: number; failed: number }> {
+  const trips = await getDocs(collection(db, 'users', uid, 'trips'))
+  const results = await Promise.allSettled(
+    trips.docs.map((t) => updateDoc(doc(db, 'trips', t.id, 'members', uid), { name })),
+  )
+  const failed = results.filter((r) => r.status === 'rejected').length
+  return { updated: results.length - failed, failed }
 }
 
 /* ------------------------------- members ------------------------------- */

@@ -10,19 +10,32 @@ Built for the GDG IIT Patna x Hack2Skill "TripSplit" problem statement (`TripSpl
 
 ## Screenshots
 
-| Expenses | Route + map | Balances |
-|---|---|---|
-| ![Expenses](docs/screenshots/02-expenses.png) | ![Route](docs/screenshots/03-route.png) | ![Balances](docs/screenshots/04-balances.png) |
+Mobile (the primary target):
 
-| People / invite | Summary and settlement |
-|---|---|
-| ![People](docs/screenshots/05-people.png) | ![Summary](docs/screenshots/06-summary.png) |
+| Expenses | Add or edit expense | Route and map |
+|---|---|---|
+| ![Expenses](docs/screenshots/03-expenses-m.png) | ![Expense form](docs/screenshots/03b-expense-form-m.png) | ![Route](docs/screenshots/04-route-m.png) |
+
+| Balances | People and invites | Closed trip summary |
+|---|---|---|
+| ![Balances](docs/screenshots/05-balances-m.png) | ![People](docs/screenshots/06-people-m.png) | ![Summary](docs/screenshots/07-summary-m.png) |
+
+| Profile |
+|---|
+| ![Profile](docs/screenshots/08-profile-m.png) |
+
+Desktop:
+
+| Sign in | Balances | Summary |
+|---|---|---|
+| ![Sign in](docs/screenshots/01-login-d.png) | ![Balances](docs/screenshots/05-balances-d.png) | ![Summary](docs/screenshots/07-summary-d.png) |
 
 ## Features
 
 ### Core (Section 4 of the problem statement)
 
 - **Trips and groups:** create a trip (name, origin, destination, dates, base currency). Invite by link or 6-character join code. Join time is recorded. Members can be marked as left from a chosen day. Roles: Admin and Member. Several admins are allowed, and the last admin cannot be demoted or removed.
+- **Profile:** tap your avatar in the header to change your display name (it updates in every trip you are in), see how you are signed in, and sign out. Guests can link a Google or email account from there and keep all their trips, since the user id does not change.
 - **Real-time sync:** all data is read through Firestore listeners, so a change by one person shows up on everyone's screen within a moment, no refresh needed.
 - **Route planning:** origin, destination and any number of intermediate stops. Add a stop at any position (including between two existing stops), edit, delete, and reorder with up/down. Each journey between consecutive stops has its own travel mode (car/cab, bus, train, flight, bike/two-wheeler, walking). Each stop has planned arrival/departure, nights of stay, and notes.
 - **Expenses:** title, amount, category (stay, food, transport, activities, shopping, other), date, one payer, and the people it is split among. Split types: equal and exact amounts. Fixed/pre-booked costs can be entered up front and flagged.
@@ -30,7 +43,7 @@ Built for the GDG IIT Patna x Hack2Skill "TripSplit" problem statement (`TripSpl
 - **Rounding:** all money is integer minor units (paise/cents). Shares always add up to the total exactly.
 - **Live balances:** each person's running net balance, plus the settlement you would get if the trip ended now.
 - **End-of-trip analysis** (Summary tab, final once the admin closes the trip): total and per-person spend, category pie chart, day-wise bar chart, paid vs. consumed per person, and the settlement plan.
-- **Frontend:** mobile-first responsive layout with bottom tab bar on phones and top tabs on desktop, loading skeletons, empty states, error banners, toasts.
+- **Frontend:** mobile-first responsive layout with a bottom tab bar on phones and top tabs on desktop, one consistent design system (colour tokens, Inter typeface, Lucide icons, no emoji), loading skeletons, empty states, error banners, toasts, and in-app confirmation dialogs for destructive actions.
 
 ### Extras
 
@@ -44,6 +57,7 @@ Built for the GDG IIT Patna x Hack2Skill "TripSplit" problem statement (`TripSpl
 8. **Add people without accounts** (admin adds a name and join date).
 9. **Offline banner** when the connection drops.
 10. **Guest sign-in** so evaluators can try it without creating an account.
+11. **Installable on phones (PWA).** Web manifest, app icons and a service worker. "Add to Home Screen" gives a full-screen app, and the app shell opens offline. See "Install on a phone" below.
 
 No LLM is used. All money logic is deterministic code covered by unit tests.
 
@@ -81,7 +95,7 @@ Minimising payments is the same as splitting the people with non-zero balances i
 
 - React 18, TypeScript, Vite, React Router
 - Firebase Authentication (Google, email/password, anonymous) and Cloud Firestore (real-time database)
-- Recharts for charts, Leaflet + OpenStreetMap for the map
+- Recharts for charts, Leaflet + OpenStreetMap for the map, Lucide icons, Inter typeface (`@fontsource-variable/inter`)
 - Vitest for unit tests, Firebase emulator for security-rules tests
 - Hosting: Firebase Hosting (a `vercel.json` is also included)
 
@@ -98,7 +112,18 @@ joinCodes/{code}                tripId, tripName   (readable by key only, never 
 users/{uid}/trips/{tripId}      the user's list of trips
 ```
 
-`firestore.rules` enforces: only members read a trip; joining needs a valid code; only admins change trip settings, close the trip, or manage members; members write stops and expenses only while the trip is open; amounts must be positive integers.
+`firestore.rules` enforces: only members read a trip; members may edit only their own `name` and `leftAt` on their member record; joining needs a valid code; only admins change trip settings, close the trip, or manage members; members write stops and expenses only while the trip is open; amounts must be positive integers.
+
+## Install on a phone
+
+TripSplit is a progressive web app, so there is nothing to download from a store:
+
+- **Android (Chrome):** open the live URL, menu, **Install app** (or **Add to Home screen**).
+- **iPhone (Safari):** open the live URL, Share, **Add to Home Screen**.
+
+The service worker (`public/sw.js`) caches only the app's own files. Trip data always comes live from Firestore, and Firebase traffic is never cached.
+
+A native Android or iOS build is possible by wrapping `dist/` with Capacitor (`npx cap add android`). Google sign-in inside a native WebView needs the `@capacitor-firebase/authentication` plugin. Email and guest sign-in work unchanged. This is not set up in this repo.
 
 ## Local setup
 
@@ -163,7 +188,7 @@ A Firebase web `apiKey` identifies the project and is not a secret. Real access 
 ### 3. Enable the database
 
 1. **Build > Firestore Database > Create database**.
-2. Choose a location close to your users (for India, `asia-south1` Mumbai). Pick **production mode**. The rules are deployed in step 6.
+2. Choose **Standard edition** (Enterprise is not needed). Choose a location close to your users (for India, `asia-south1` Mumbai) and **production mode**. The rules are deployed in step 6.
 
 ### 4. Enable authentication
 
@@ -251,5 +276,6 @@ src/lib/db.ts   Firestore reads/writes and conflict checks
 src/components/ tabs (Expenses, Route, Balances, People, Summary), map, UI kit
 src/pages/      Login, Home, Join, Trip
 tests/          unit tests and security-rules tests
+public/         manifest, service worker, icons
 firestore.rules security rules
 ```
