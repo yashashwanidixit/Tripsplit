@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Copy, MessageCircle, Plus } from 'lucide-react'
 import { useTrip } from '../tripContext'
+import { inviteMessage, inviteUrl } from '../lib/invite'
+import InviteQr from './InviteQr'
 import { addGuest, rotateJoinCode, updateMember } from '../lib/db'
 import { fmtDateTime, today } from '../lib/dates'
 import { Avatar, Modal, useConfirm, useToast } from './ui'
@@ -14,7 +16,7 @@ export default function PeopleTab() {
   const confirm = useConfirm()
   const [leaving, setLeaving] = useState<Member | null>(null)
   const [adding, setAdding] = useState(false)
-  const link = `${location.origin}/join/${trip.joinCode}`
+  const link = inviteUrl(location.origin, trip.joinCode)
   const admins = members.filter((m) => m.role === 'admin' && m.leftAt == null).length
 
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -26,6 +28,7 @@ export default function PeopleTab() {
 
   return (
     <div className="stack lg">
+      <div className="two-col people-cols">
       {editable && (
         <section className="card tint stack">
           <h2>Invite people</h2>
@@ -37,9 +40,10 @@ export default function PeopleTab() {
             <div className="row wrap">
               <button className="btn" onClick={() => copy(link)}><Copy size={15} aria-hidden /> Copy link</button>
               <a className="btn ghost" target="_blank" rel="noreferrer"
-                href={`https://wa.me/?text=${encodeURIComponent(`Join our trip "${trip.name}" on TripSplit: ${link} (code ${trip.joinCode})`)}`}><MessageCircle size={15} aria-hidden /> Share on WhatsApp</a>
+                href={`https://wa.me/?text=${encodeURIComponent(inviteMessage(trip.name, link, trip.joinCode))}`}><MessageCircle size={15} aria-hidden /> Share on WhatsApp</a>
             </div>
           </div>
+          <InviteQr url={link} tripName={trip.name} />
           <p className="small muted">New people are charged only from the day they join. Their join time is recorded.</p>
           {isAdmin && (
             <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={async () => { if (await confirm({ title: 'Reset invite link?', body: 'The current link and code stop working. People already in the trip are not affected.', confirmLabel: 'Reset' })) run(() => rotateJoinCode(trip, uid), 'New invite code created') }}>
@@ -60,7 +64,7 @@ export default function PeopleTab() {
             const isLastAdmin = m.role === 'admin' && !left && admins <= 1
             return (
               <div key={m.id} className="list-item" style={{ alignItems: 'flex-start' }}>
-                <Avatar name={m.name} />
+                <Avatar name={m.name} photo={m.photo} />
                 <div className="grow">
                   <strong>{m.name}</strong>{m.id === me.id && <span className="muted"> (you)</span>}{' '}
                   <span className={`chip ${m.role === 'admin' ? '' : 'gray'}`}>{m.role === 'admin' ? 'Admin' : 'Member'}</span>{' '}
@@ -90,6 +94,7 @@ export default function PeopleTab() {
         </div>
         <p className="muted small">People who left are not charged for expenses dated after their last day. Past expenses stay as they were.</p>
       </section>
+      </div>
 
       {leaving && (
         <LeaveModal member={leaving} onClose={() => setLeaving(null)}
@@ -126,7 +131,7 @@ function AddModal({ onClose }: { onClose: () => void }) {
         setBusy(true)
         try { await addGuest(trip.id, name.trim(), noon(day)); toast('Added'); onClose() } catch (err) { toast((err as Error).message); setBusy(false) }
       }}>
-        <label className="field">Name<input required value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
+        <label className="field">Name<input required value={name} onChange={(e) => setName(e.target.value)} data-autofocus /></label>
         <label className="field">Joined on<input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label>
         <button className="btn" disabled={busy}>Add</button>
       </form>

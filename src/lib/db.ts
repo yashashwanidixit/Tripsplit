@@ -2,9 +2,34 @@ import {
   collection, doc, getDoc, getDocs, onSnapshot, updateDoc, orderBy, query, runTransaction, writeBatch, deleteDoc, setDoc,
   type DocumentData, type Query, type Unsubscribe,
 } from 'firebase/firestore'
-import { db } from '../firebase'
+import { db } from '../firestore'
 import type { Expense, Member, Mode, Stop, Trip } from '../types'
 import { needsRebalance, orderBetween, renumber } from './order'
+import { mergeExpense, type EditableExpense } from './merge'
+import { paymentKey, type PaymentRecord } from './payments'
+import type { Transfer } from './settle'
+
+/**
+ * Firestore keeps a write in the local cache and syncs it later when the device is offline, but the promise only
+ * settles once the server confirms. Without this, a form would sit on "Saving..." until the connection returns.
+ * When offline we let the write queue in the background and carry on; when online we wait for the real result.
+ */
+export function writeOrQueue<T>(write: Promise<T>): Promise<T | undefined> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    write.catch(() => {}) // surfaces on reconnect through the listeners; nothing useful to show now
+    return Promise.resolve(undefined)
+  }
+  return write
+}
+
+/** Turns Firestore's internal offline wording into something a person can act on. */
+export function friendlyError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e)
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'You are offline. This change needs a connection. Try again when you are back online.'
+  if (/client is offline|unavailable/i.test(msg)) return 'Could not reach the server. Check your connection and try again.'
+  if (/permission/i.test(msg)) return 'You do not have permission to do that. The trip may be closed, or an admin may have changed your access.'
+  return msg
+}
 
 export class ConflictError extends Error {
   constructor() {
@@ -45,6 +70,9 @@ export const watchStops = (id: string, cb: (s: Stop[]) => void, onErr: (e: Error
 export const watchExpenses = (id: string, cb: (e: Expense[]) => void, onErr: (e: Error) => void) =>
   listen(sub(id, 'expenses'), (eid, d) => ({ id: eid, ...d }) as Expense, cb, onErr)
 
+export const watchPayments = (id: string, cb: (p: PaymentRecord[]) => void, onErr: (e: Error) => void) =>
+  listen(sub(id, 'payments'), (pid, d) => ({ id: pid, ...d }) as PaymentRecord, cb, onErr)
+
 export const watchMyTripIds = (uid: string, cb: (ids: string[]) => void, onErr: (e: Error) => void) =>
   listen(collection(db, 'users', uid, 'trips'), (id) => id, cb, onErr)
 
@@ -59,7 +87,13 @@ export interface NewTrip {
   currency: string
 }
 
-export async function createTrip(uid: string, displayName: string, input: NewTrip): Promise<string> {
+export async function createTrip(
+  uid: string,
+  displayName: string,
+  input: NewTrip,
+  photo: string | null = null,
+  upi: string | null = null,
+): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const id = doc(collection(db, 'trips')).id
     const code = makeCode()
@@ -71,7 +105,7 @@ export async function createTrip(uid: string, displayName: string, input: NewTri
       ...input, status: 'open', createdBy: uid, joinCode: code, createdAt: now, closedAt: null,
     })
     batch.set(doc(db, 'trips', id, 'members', uid), {
-      uid, name: displayName, role: 'admin', joinedAt: founderJoined, leftAt: null,
+      uid, name: displayName, role: 'admin', joinedAt: founderJoined, leftAt: null, photo, upi,
     })
     const s1 = doc(sub(id, 'stops'))
     const s2 = doc(sub(id, 'stops'))
@@ -119,10 +153,17 @@ export async function lookupCode(code: string): Promise<{ tripId: string; tripNa
   return s.exists() ? (s.data() as { tripId: string; tripName: string }) : null
 }
 
-export async function joinTrip(code: string, tripId: string, uid: string, name: string) {
+export async function joinTrip(
+  code: string,
+  tripId: string,
+  uid: string,
+  name: string,
+  photo: string | null = null,
+  upi: string | null = null,
+) {
   const batch = writeBatch(db)
   batch.set(doc(db, 'trips', tripId, 'members', uid), {
-    uid, name, role: 'member', joinedAt: Date.now(), leftAt: null, joinCode: code.trim().toUpperCase(),
+    uid, name, role: 'member', joinedAt: Date.now(), leftAt: null, joinCode: code.trim().toUpperCase(), photo, upi,
   })
   batch.set(doc(db, 'users', uid, 'trips', tripId), { joinedAt: Date.now() })
   await batch.commit()
@@ -136,13 +177,25 @@ export async function isAlreadyMember(tripId: string, uid: string): Promise<bool
   }
 }
 
+/* ------------------------------ payments ------------------------------- */
+
+/** Mark a planned settlement payment as paid (or undo it). Tracking only: balances are never changed. */
+export async function setPaymentDone(tripId: string, t: Transfer, uid: string, done: boolean) {
+  const ref = doc(db, 'trips', tripId, 'payments', paymentKey(t))
+  if (done) await writeOrQueue(setDoc(ref, { from: t.from, to: t.to, amount: t.amount, markedBy: uid, paidAt: Date.now() }))
+  else await writeOrQueue(deleteDoc(ref))
+}
+
 /* ------------------------------- profile ------------------------------- */
 
 /** Update the member record that belongs to this user in every trip they are part of. */
-export async function renameEverywhere(uid: string, name: string): Promise<{ updated: number; failed: number }> {
+export async function syncMemberProfile(
+  uid: string,
+  patch: { name?: string; photo?: string | null; upi?: string | null },
+): Promise<{ updated: number; failed: number }> {
   const trips = await getDocs(collection(db, 'users', uid, 'trips'))
   const results = await Promise.allSettled(
-    trips.docs.map((t) => updateDoc(doc(db, 'trips', t.id, 'members', uid), { name })),
+    trips.docs.map((t) => updateDoc(doc(db, 'trips', t.id, 'members', uid), patch)),
   )
   const failed = results.filter((r) => r.status === 'rejected').length
   return { updated: results.length - failed, failed }
@@ -152,7 +205,7 @@ export async function renameEverywhere(uid: string, name: string): Promise<{ upd
 
 export async function addGuest(tripId: string, name: string, joinedAt = Date.now()) {
   const ref = doc(sub(tripId, 'members'))
-  await setDoc(ref, { uid: null, name, role: 'member', joinedAt, leftAt: null })
+  await writeOrQueue(setDoc(ref, { uid: null, name, role: 'member', joinedAt, leftAt: null }))
 }
 
 export const updateMember = (tripId: string, id: string, patch: Partial<Member>) =>
@@ -214,25 +267,54 @@ export async function updateStop(tripId: string, id: string, patch: Partial<Stop
   })
 }
 
-export const deleteStop = (tripId: string, id: string) => deleteDoc(doc(db, 'trips', tripId, 'stops', id))
+export const deleteStop = (tripId: string, id: string) => writeOrQueue(deleteDoc(doc(db, 'trips', tripId, 'stops', id)))
 
 /* ------------------------------- expenses ------------------------------ */
 
 export type ExpenseInput = Omit<Expense, 'id' | 'rev' | 'createdAt' | 'createdBy'>
 
 export async function addExpense(tripId: string, uid: string, input: ExpenseInput) {
-  await setDoc(doc(sub(tripId, 'expenses')), { ...input, createdBy: uid, createdAt: Date.now(), rev: 1 })
+  await writeOrQueue(setDoc(doc(sub(tripId, 'expenses')), { ...input, createdBy: uid, createdAt: Date.now(), rev: 1 }))
 }
 
-export async function updateExpense(tripId: string, id: string, input: ExpenseInput, expectedRev: number) {
-  await runTransaction(db, async (tx) => {
+/** Thrown when two people changed the same part of an expense at the same time. */
+export class MergeConflictError extends Error {
+  constructor(public readonly fields: string[]) {
+    super(`Someone else just changed the ${fields.join(' and ')}. Reopen the expense to see their version, then apply your change again.`)
+  }
+}
+
+const editable = (e: ExpenseInput | Expense): EditableExpense => ({
+  title: e.title, amount: e.amount, category: e.category, date: e.date, paidBy: e.paidBy,
+  splitType: e.splitType, shares: e.shares, fixed: e.fixed, overrides: e.overrides,
+})
+
+/**
+ * Saves an edited expense inside a transaction.
+ * If nobody else saved in between, the edit is written as is. If someone did, the two edits are
+ * merged field by field: changes to different fields are all kept, and only a change to the same
+ * field by both people is rejected (MergeConflictError), so no edit is silently lost.
+ */
+export async function updateExpense(
+  tripId: string,
+  id: string,
+  input: ExpenseInput,
+  base: Expense, // the expense as the editor first loaded it
+): Promise<{ merged: boolean }> {
+  return runTransaction(db, async (tx) => {
     const ref = doc(db, 'trips', tripId, 'expenses', id)
     const snap = await tx.get(ref)
     if (!snap.exists()) throw new Error('This expense was deleted by someone else.')
     const cur = snap.data() as Expense
-    if (cur.rev !== expectedRev) throw new ConflictError()
-    tx.update(ref, { ...input, rev: cur.rev + 1 })
+    if (cur.rev === base.rev) {
+      tx.update(ref, { ...input, rev: cur.rev + 1 })
+      return { merged: false }
+    }
+    const { merged, conflicts } = mergeExpense(editable(base), editable(input), editable(cur))
+    if (conflicts.length) throw new MergeConflictError(conflicts)
+    tx.update(ref, { ...merged, rev: cur.rev + 1 })
+    return { merged: true }
   })
 }
 
-export const deleteExpense = (tripId: string, id: string) => deleteDoc(doc(db, 'trips', tripId, 'expenses', id))
+export const deleteExpense = (tripId: string, id: string) => writeOrQueue(deleteDoc(doc(db, 'trips', tripId, 'expenses', id)))

@@ -9,13 +9,25 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="TripSplit" />
+    <meta name="apple-mobile-web-app-title" content="Trip Split" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="description" content="TripSplit: plan multi-stop group trips and settle expenses fairly." />
-    <title>TripSplit</title>
+    <meta name="description" content="Trip Split: plan multi-stop group trips and settle expenses fairly." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Trip Split" />
+    <meta property="og:title" content="Trip Split: plan the route together, settle up fairly" />
+    <meta property="og:description" content="Multi-stop group trips, shared expenses, late joiners handled fairly, and a settlement with the fewest payments." />
+    <meta name="twitter:card" content="summary" />
+    <title>Trip Split</title>
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2" />
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <p style="font-family: system-ui, sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5">
+        Trip Split needs JavaScript to run. Please turn it on in your browser and reload the page.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "vite/client",
+      "node"
+    ],
+    "noEmit": true
+  },
+  "include": [
+    "tests",
+    "vitest.e2e.config.ts",
+    "vitest.rules.config.ts"
+  ]
+}

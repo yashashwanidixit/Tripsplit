@@ -1,59 +1,99 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Luggage, Plus } from 'lucide-react'
-import { onSnapshot, doc } from 'firebase/firestore'
+import { ArrowRight, CalendarDays, KeyRound, Luggage, Plus, Scale, Sparkles, Wallet } from 'lucide-react'
 import { useAuth } from '../auth'
-import { db } from '../firebase'
-import { createTrip, lookupCode, watchMyTripIds } from '../lib/db'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { createDemoTrip } from '../lib/demo'
-import { addDays, fmtDay, today } from '../lib/dates'
-import { CURRENCIES } from '../lib/money'
-import { Empty, ErrorBox, Modal, Skeletons, useToast } from '../components/ui'
-import type { Trip } from '../types'
+import { fmtDay } from '../lib/dates'
+import { formatMoney } from '../lib/money'
+import { useMyTrips, type TripSummary } from '../shell/MyTrips'
+import { useShell } from '../components/AppShell'
+import { AvatarStack, BalanceChip, CAT_META, Empty, ErrorBox, Skeletons, TripCover, useToast } from '../components/ui'
 
-function TripCard({ id }: { id: string }) {
-  const [trip, setTrip] = useState<Trip | null | undefined>(undefined)
-  useEffect(() => onSnapshot(doc(db, 'trips', id), (s) => setTrip(s.exists() ? ({ id, ...s.data() } as Trip) : null), () => setTrip(null)), [id])
-  if (trip === undefined) return <div className="skeleton" />
-  if (trip === null) return null
+function TripCard({ s }: { s: TripSummary }) {
+  const { trip } = s
   return (
-    <Link to={`/trip/${id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-      <div className="card row between">
+    <Link to={`/trip/${trip.id}`} className="trip-card card" aria-label={`Open ${trip.name}`}>
+      <div className="row" style={{ alignItems: 'flex-start' }}>
+        <TripCover name={trip.name} size={46} />
         <div className="grow">
-          <h3>{trip.name}</h3>
-          <p className="muted small row" style={{ gap: 6 }}>{trip.origin} <ArrowRight size={13} aria-hidden /> {trip.destination}</p>
-          <p className="muted small">{fmtDay(trip.startDate)} to {fmtDay(trip.endDate)} · {trip.currency}</p>
+          <div className="row between" style={{ alignItems: 'flex-start' }}>
+            <h3 className="trip-card-title">{trip.name}</h3>
+            <span className={`chip ${trip.status === 'open' ? 'good' : 'gray'}`}>{trip.status === 'open' ? 'Open' : 'Closed'}</span>
+          </div>
+          <p className="muted small row" style={{ gap: 6, marginTop: 2 }}>
+            {trip.origin} <ArrowRight size={13} aria-hidden /> {trip.destination}
+          </p>
+          <p className="muted small row" style={{ gap: 6 }}>
+            <CalendarDays size={13} aria-hidden /> {fmtDay(trip.startDate)} to {fmtDay(trip.endDate)}
+          </p>
         </div>
-        <span className={`chip ${trip.status === 'open' ? 'good' : 'gray'}`}>{trip.status === 'open' ? 'Open' : 'Closed'}</span>
+      </div>
+      <div className="trip-card-foot">
+        <AvatarStack people={s.members} />
+        <div className="right">
+          <div className="mono"><strong>{formatMoney(s.total, trip.currency)}</strong> <span className="muted small">spent</span></div>
+          <BalanceChip minor={s.myBalance} currency={trip.currency} />
+        </div>
       </div>
     </Link>
   )
 }
 
+function Activity({ summaries }: { summaries: TripSummary[] }) {
+  const items = summaries
+    .flatMap((s) => s.expenses.map((e) => ({ s, e })))
+    .sort((a, b) => b.e.date.localeCompare(a.e.date) || b.e.createdAt - a.e.createdAt)
+    .slice(0, 7)
+  return (
+    <section className="stack">
+      <h2>Recent activity</h2>
+      {items.length === 0 ? (
+        <div className="card"><Empty icon={Wallet} title="No expenses yet" hint="Expenses from all your trips show up here." /></div>
+      ) : (
+        <div className="card list pad0">
+          {items.map(({ s, e }) => {
+            const Cat = CAT_META[e.category]
+            const payer = s.members.find((m) => m.id === e.paidBy)?.name ?? 'Someone'
+            return (
+              <Link key={e.id} to={`/trip/${s.trip.id}`} className="activity-row">
+                <span className="cat-ic" style={{ background: Cat.color + '1a', color: Cat.color }} aria-hidden><Cat.icon size={18} strokeWidth={1.9} /></span>
+                <span className="grow">
+                  <strong>{e.title}</strong>
+                  <br />
+                  <span className="muted small">{s.trip.name} · {payer} paid · {fmtDay(e.date)}</span>
+                </span>
+                <strong className="mono">{formatMoney(e.amount, s.trip.currency)}</strong>
+              </Link>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Stat({ icon: Icon, label, value, hint }: { icon: typeof Wallet; label: string; value: string | number; hint?: string }) {
+  return (
+    <div className="card stat">
+      <span className="stat-ic" aria-hidden><Icon size={18} /></span>
+      <div>
+        <div className="section-title">{label}</div>
+        <div className="kpi sm">{value}</div>
+        {hint && <div className="muted small">{hint}</div>}
+      </div>
+    </div>
+  )
+}
+
 export default function Home() {
-  const { user, name, setName } = useAuth()
+  const { user, name } = useAuth()
+  useDocumentTitle('Your trips')
   const nav = useNavigate()
   const toast = useToast()
-  const [ids, setIds] = useState<string[] | null>(null)
-  const [err, setErr] = useState('')
-  const [showNew, setShowNew] = useState(false)
-  const [code, setCode] = useState('')
+  const { openNewTrip, openJoin } = useShell()
+  const { summaries, loading, error } = useMyTrips()
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => watchMyTripIds(user!.uid, setIds, (e) => setErr(e.message)), [user])
-
-  const join = async () => {
-    setBusy(true)
-    try {
-      const c = code.trim().toUpperCase()
-      if (!(await lookupCode(c))) toast('No trip found for that code')
-      else nav(`/join/${c}`)
-    } catch {
-      toast('Could not check the code. Try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
 
   const demo = async () => {
     setBusy(true)
@@ -65,103 +105,74 @@ export default function Home() {
     }
   }
 
+  const open = summaries.filter((s) => s.trip.status === 'open')
+  const closed = summaries.filter((s) => s.trip.status === 'closed')
+  const toSettle = open.filter((s) => s.myBalance !== 0).length
+  const people = new Set(summaries.flatMap((s) => s.members.map((m) => m.uid ?? m.id)))
+  const first = name.trim().split(' ')[0]
+
   return (
     <div className="container stack lg">
-      <div className="row between">
+      <div className="page-head">
         <div>
-          <h1>Your trips</h1>
-          <p className="muted small">{name ? `Signed in as ${name}` : 'Plan, track and settle'}</p>
+          <h1>{first ? `Welcome back, ${first}` : 'Your trips'}</h1>
+          <p className="muted">Plan routes, track shared costs and settle up in one place.</p>
         </div>
-        <button className="btn" onClick={() => setShowNew(true)}><Plus size={16} aria-hidden /> New trip</button>
+        <div className="row wrap">
+          <button className="btn ghost" onClick={openJoin}><KeyRound size={16} aria-hidden /> Join with a code</button>
+          <button className="btn" onClick={openNewTrip}><Plus size={16} aria-hidden /> New trip</button>
+        </div>
       </div>
 
-      {err && <ErrorBox error={err} />}
-      {ids === null ? (
-        <Skeletons />
-      ) : ids.length === 0 ? (
-        <div className="card">
-          <Empty icon={Luggage} title="No trips yet" hint="Create a trip, join one with a code, or load the demo trip to see how it works.">
-            <button className="btn ghost" disabled={busy} onClick={demo}>Load demo trip</button>
+      {error && <ErrorBox error={error} />}
+
+      {loading && summaries.length === 0 ? (
+        <Skeletons n={3} />
+      ) : summaries.length === 0 ? (
+        <div className="card welcome">
+          <Empty icon={Luggage} title="Start your first trip" hint="Create a trip and invite your group, join one with a code, or load a demo trip to see how everything works.">
+            <div className="row wrap" style={{ justifyContent: 'center' }}>
+              <button className="btn" onClick={openNewTrip}><Plus size={16} aria-hidden /> New trip</button>
+              <button className="btn ghost" disabled={busy} onClick={demo}><Sparkles size={16} aria-hidden /> Load demo trip</button>
+            </div>
           </Empty>
         </div>
       ) : (
-        <div className="stack">{ids.map((id) => <TripCard key={id} id={id} />)}</div>
-      )}
+        <>
+          <div className="stats">
+            <Stat icon={Luggage} label="Trips" value={summaries.length} hint={`${closed.length} closed`} />
+            <Stat icon={Wallet} label="Open now" value={open.length} hint={open.length ? 'In progress' : 'Nothing running'} />
+            <Stat icon={Scale} label="To settle" value={toSettle} hint={toSettle ? 'Open trips with a balance' : 'All squared up'} />
+            <Stat icon={CalendarDays} label="Travel mates" value={Math.max(0, people.size - 1)} hint="People across your trips" />
+          </div>
 
-      <div className="card stack">
-        <div>
-          <h3>Join a trip</h3>
-          <p className="small muted">Enter the code your trip admin shared.</p>
-        </div>
-        <div className="row">
-          <input placeholder="Join code, e.g. K7M2QX" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={12} aria-label="Join code" autoCapitalize="characters" autoComplete="off" />
-          <button className="btn" disabled={busy || code.trim().length < 4} onClick={join}>Join</button>
-        </div>
-        {ids && ids.length > 0 && (
-          <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={demo}>Load demo trip</button>
-        )}
-      </div>
+          <div className="home-grid">
+            <div className="stack lg">
+              {open.length > 0 && (
+                <section className="stack">
+                  <h2>Open trips</h2>
+                  <div className="trip-grid">{open.map((s) => <TripCard key={s.trip.id} s={s} />)}</div>
+                </section>
+              )}
+              {closed.length > 0 && (
+                <section className="stack">
+                  <h2>Closed trips</h2>
+                  <div className="trip-grid">{closed.map((s) => <TripCard key={s.trip.id} s={s} />)}</div>
+                </section>
+              )}
+            </div>
+            <Activity summaries={summaries} />
+          </div>
 
-      {showNew && (
-        <NewTripModal
-          defaultName={name}
-          onClose={() => setShowNew(false)}
-          onCreate={async (n, t) => {
-            setName(n)
-            const id = await createTrip(user!.uid, n, t)
-            nav(`/trip/${id}`)
-          }}
-        />
+          <div className="card flat row between wrap">
+            <div>
+              <strong>New here?</strong>
+              <p className="small muted">Load a ready-made Rajasthan trip with a late joiner to explore every screen.</p>
+            </div>
+            <button className="btn ghost sm" disabled={busy} onClick={demo}><Sparkles size={14} aria-hidden /> Load demo trip</button>
+          </div>
+        </>
       )}
     </div>
-  )
-}
-
-function NewTripModal({ defaultName, onClose, onCreate }: {
-  defaultName: string
-  onClose: () => void
-  onCreate: (name: string, t: { name: string; origin: string; destination: string; startDate: string; endDate: string; currency: string }) => Promise<void>
-}) {
-  const [f, setF] = useState({ name: '', origin: '', destination: '', startDate: today(), endDate: addDays(today(), 4), currency: 'INR' })
-  const [me, setMe] = useState(defaultName)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (f.endDate < f.startDate) return setErr('End date must be on or after the start date.')
-    setBusy(true)
-    setErr('')
-    try {
-      await onCreate(me.trim(), { ...f, name: f.name.trim(), origin: f.origin.trim(), destination: f.destination.trim() })
-    } catch (e2) {
-      setErr((e2 as Error).message)
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Modal title="New trip" onClose={onClose}>
-      <form className="stack" onSubmit={submit}>
-        <label className="field">Trip name<input required value={f.name} onChange={set('name')} placeholder="Rajasthan Trip" /></label>
-        <div className="grid2 collapse">
-          <label className="field">From<input required value={f.origin} onChange={set('origin')} placeholder="Delhi" /></label>
-          <label className="field">To<input required value={f.destination} onChange={set('destination')} placeholder="Udaipur" /></label>
-        </div>
-        <div className="grid2">
-          <label className="field">Start<input type="date" required value={f.startDate} onChange={set('startDate')} /></label>
-          <label className="field">End<input type="date" required value={f.endDate} min={f.startDate} onChange={set('endDate')} /></label>
-        </div>
-        <div className="grid2 collapse">
-          <label className="field">Currency
-            <select value={f.currency} onChange={set('currency')}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select>
-          </label>
-          <label className="field">Your name<input required value={me} onChange={(e) => setMe(e.target.value)} /></label>
-        </div>
-        {err && <div className="banner err" role="alert">{err}</div>}
-        <button className="btn" disabled={busy}>{busy ? 'Creating…' : 'Create trip'}</button>
-      </form>
-    </Modal>
   )
 }

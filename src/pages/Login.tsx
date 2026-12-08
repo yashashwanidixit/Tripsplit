@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { authMessage, useAuth } from '../auth'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 function GoogleMark() {
   return (
@@ -15,7 +16,8 @@ function GoogleMark() {
 }
 
 export default function Login() {
-  const { google, guest, emailSignIn, emailSignUp, name: savedName } = useAuth()
+  const { google, guest, emailSignIn, emailSignUp, resetPassword, name: savedName } = useAuth()
+  useDocumentTitle('Sign in')
   const [params] = useSearchParams()
   const [mode, setMode] = useState<'in' | 'up'>(params.get('mode') === 'up' ? 'up' : 'in')
   const [name, setName] = useState(savedName)
@@ -23,10 +25,12 @@ export default function Login() {
   const [pw, setPw] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [info, setInfo] = useState('')
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
     setErr('')
+    setInfo('')
     try {
       await fn()
     } catch (e) {
@@ -36,11 +40,11 @@ export default function Login() {
   }
 
   return (
-    <div className="container auth-wrap" style={{ maxWidth: 420, paddingBottom: 32 }}>
+    <main id="main" className="container auth-wrap" style={{ maxWidth: 420, paddingBottom: 32 }}>
       <div className="stack lg">
         <Link to="/" className="btn link small" style={{ alignSelf: 'flex-start' }}><ArrowLeft size={14} aria-hidden /> Back to home</Link>
         <div>
-          <h1 style={{ fontSize: '1.7rem' }}>{mode === 'in' ? 'Sign in to TripSplit' : 'Create your account'}</h1>
+          <h1 style={{ fontSize: '1.7rem' }}>{mode === 'in' ? 'Sign in to Trip Split' : 'Create your account'}</h1>
           <p className="muted" style={{ marginTop: 6 }}>
             Plan routes with your group, track shared costs, and settle up with the fewest payments.
           </p>
@@ -71,14 +75,39 @@ export default function Login() {
             <label className="field">Password
               <input type="password" required minLength={6} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} />
             </label>
+            {mode === 'in' && (
+              <button
+                type="button"
+                className="btn link small"
+                style={{ alignSelf: 'flex-start' }}
+                disabled={busy}
+                onClick={async () => {
+                  if (!email.trim()) return setErr('Enter your email address above, then choose "Forgot password?".')
+                  setBusy(true)
+                  setErr('')
+                  setInfo('')
+                  try {
+                    await resetPassword(email)
+                    setInfo(`If an account exists for ${email.trim()}, a link to set a new password is on its way. If you signed up with Google, this also lets you add a password.`)
+                  } catch (e) {
+                    setErr(authMessage(e))
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              >
+                Forgot password?
+              </button>
+            )}
             <button className="btn" disabled={busy}>{busy ? 'Please wait' : mode === 'in' ? 'Sign in' : 'Create account'}</button>
           </form>
 
           {err && <div className="banner err" role="alert">{err}</div>}
+          {info && <div className="banner ok" role="status">{info}</div>}
 
           <p className="small muted" style={{ textAlign: 'center' }}>
             {mode === 'in' ? 'No account yet?' : 'Already registered?'}{' '}
-            <button type="button" className="btn link" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setErr('') }}>
+            <button type="button" className="btn link" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setErr(''); setInfo('') }}>
               {mode === 'in' ? 'Create one' : 'Sign in'}
             </button>
           </p>
@@ -86,7 +115,7 @@ export default function Login() {
 
         <div className="card flat stack" style={{ gap: 10 }}>
           <div>
-            <h3>Continue as a guest</h3>
+            <h2 style={{ fontSize: '.95rem' }}>Continue as a guest</h2>
             <p className="small muted">No account needed. Your trips stay linked to this browser.</p>
           </div>
           <form className="row" onSubmit={(e) => { e.preventDefault(); if (name.trim()) run(() => guest(name.trim())) }}>
@@ -95,6 +124,6 @@ export default function Login() {
           </form>
         </div>
       </div>
-    </div>
+    </main>
   )
 }

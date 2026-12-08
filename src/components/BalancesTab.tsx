@@ -22,6 +22,7 @@ export default function BalancesTab() {
         <div className="kpi mono">{mine === 0 ? 'All square' : mine > 0 ? `You are owed ${fmt(mine)}` : `You owe ${fmt(-mine)}`}</div>
       </div>
 
+      <div className="two-col">
       <section className="stack">
         <h2>Everyone</h2>
         <div className="card list pad0">
@@ -29,7 +30,7 @@ export default function BalancesTab() {
             const v = bal[m.id] ?? 0
             return (
               <div key={m.id} className="list-item">
-                <Avatar name={m.name} />
+                <Avatar name={m.name} photo={m.photo} />
                 <div className="grow">
                   <strong>{m.name}</strong>
                   <div className="bar" style={{ marginTop: 6 }}>
@@ -62,6 +63,7 @@ export default function BalancesTab() {
         )}
         <p className="muted small">This is the fewest possible payments based on current balances. The final plan is on the Summary tab once the trip is closed.</p>
       </section>
+      </div>
     </div>
   )
 }

@@ -1,9 +1,11 @@
 import { lazy, Suspense, useState } from 'react'
 import { ArrowDown, ArrowUp, Map as MapIcon, Pencil, Plus } from 'lucide-react'
 import { useTrip } from '../tripContext'
-import { ConflictError, deleteStop, insertStop, moveStop, updateStop } from '../lib/db'
-import { estimateTravel, fmtHours, geocode, haversineKm } from '../lib/geocode'
-import { Empty, MODE_META, Modal, Spinner, useConfirm, useToast } from './ui'
+import { moveStop, updateStop } from '../lib/db'
+import { estimateTravel, fmtHours, haversineKm } from '../lib/geocode'
+import { Empty, MODE_META, Spinner, useToast } from './ui'
+import ExplorePanel from './ExplorePanel'
+import StopForm from './StopForm'
 import type { Mode, Stop } from '../types'
 
 const MapView = lazy(() => import('./MapView'))
@@ -21,17 +23,18 @@ export default function RouteTab() {
   }
 
   return (
-    <div className="stack lg">
+    <div className={`route-grid ${hasCoords ? '' : 'no-map'}`}>
       {hasCoords && (
-        <div className="stack">
+        <div className="stack route-map">
           <div className="row between">
-            <h3 className="section-title">Map</h3>
+            <h2 className="section-title">Map</h2>
             <button className="btn sm ghost" onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide' : 'Show'}</button>
           </div>
           {showMap && <Suspense fallback={<Spinner />}><MapView stops={stops} /></Suspense>}
         </div>
       )}
 
+      <div className="stack lg route-col">
       {stops.length === 0 ? (
         <div className="card"><Empty icon={MapIcon} title="No stops yet" hint="Add a start and end to build the route." /></div>
       ) : (
@@ -55,6 +58,7 @@ export default function RouteTab() {
                       {i === stops.length - 1 && <span className="chip gray">End</span>}
                       {meta(s).length > 0 && <div className="muted small">{meta(s).join(' · ')}</div>}
                       {s.notes && <div className="small" style={{ marginTop: 2 }}>{s.notes}</div>}
+                      <ExplorePanel stop={s} />
                     </div>
                     {editable && (
                       <div className="row" style={{ gap: 4 }}>
@@ -97,6 +101,8 @@ export default function RouteTab() {
       )}
       <p className="muted small">Travel times are rough estimates from straight-line distance, not live routing.</p>
 
+      </div>
+
       {edit && <StopForm stop={edit.stop} after={edit.after} onClose={() => setEdit(null)} />}
     </div>
   )
@@ -112,71 +118,4 @@ const meta = (s: Stop): string[] =>
 const fmt = (dt: string) => {
   const d = new Date(dt)
   return isNaN(+d) ? dt : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-}
-
-function StopForm({ stop, after, onClose }: { stop: Stop | null; after: number; onClose: () => void }) {
-  const { trip, stops } = useTrip()
-  const toast = useToast()
-  const confirm = useConfirm()
-  const [name, setName] = useState(stop?.name ?? '')
-  const [arrival, setArrival] = useState(stop?.arrival ?? '')
-  const [departure, setDeparture] = useState(stop?.departure ?? '')
-  const [nights, setNights] = useState(stop?.nights != null ? String(stop.nights) : '')
-  const [notes, setNotes] = useState(stop?.notes ?? '')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const [rev] = useState(stop?.rev)
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (arrival && departure && departure < arrival) return setErr('Departure must be after arrival.')
-    const n = nights === '' ? null : Number(nights)
-    if (n != null && (!Number.isFinite(n) || n < 0)) return setErr('Nights must be zero or more.')
-    setBusy(true)
-    setErr('')
-    try {
-      const nm = name.trim()
-      let coords: { lat: number | null; lng: number | null } = { lat: stop?.lat ?? null, lng: stop?.lng ?? null }
-      if (!stop || stop.name !== nm || stop.lat == null) {
-        const g = await geocode(nm) // optional; silently skipped on failure
-        coords = g ? g : stop && stop.name === nm ? coords : { lat: null, lng: null }
-      }
-      const base = { name: nm, arrival, departure, nights: n, notes: notes.trim(), ...coords }
-      if (stop) await updateStop(trip.id, stop.id, base, rev)
-      else await insertStop(trip.id, stops, after, { ...base, modeToNext: stops[after]?.modeToNext ?? 'car' })
-      toast(stop ? 'Stop updated' : 'Stop added')
-      onClose()
-    } catch (e2) {
-      setErr(e2 instanceof ConflictError ? e2.message : (e2 as Error).message)
-      setBusy(false)
-    }
-  }
-
-  const remove = async () => {
-    if (!stop) return
-    if (stops.length <= 2) return setErr('A route needs at least a start and an end.')
-    if (!(await confirm({ title: `Remove ${stop.name}?`, body: 'The stop is removed from the route for everyone. Expenses are not affected.', confirmLabel: 'Remove', danger: true }))) return
-    setBusy(true)
-    try { await deleteStop(trip.id, stop.id); toast('Stop removed'); onClose() } catch (e) { setErr((e as Error).message); setBusy(false) }
-  }
-
-  return (
-    <Modal title={stop ? 'Edit stop' : `Add stop after ${stops[after]?.name ?? ''}`} onClose={onClose}>
-      <form className="stack" onSubmit={save}>
-        <label className="field">Place<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ajmer" autoFocus /></label>
-        <div className="grid2 collapse">
-          <label className="field">Planned arrival<input type="datetime-local" value={arrival} onChange={(e) => setArrival(e.target.value)} /></label>
-          <label className="field">Planned departure<input type="datetime-local" value={departure} min={arrival || undefined} onChange={(e) => setDeparture(e.target.value)} /></label>
-        </div>
-        <label className="field">Nights of stay<input inputMode="numeric" value={nights} onChange={(e) => setNights(e.target.value)} placeholder="2" /></label>
-        <label className="field">Notes<textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Places to see, bookings, food to try" /></label>
-        {err && <div className="banner err" role="alert">{err}</div>}
-        <div className="row">
-          {stop && <button type="button" className="btn ghost" style={{ color: 'var(--danger)' }} onClick={remove}>Remove</button>}
-          <span className="grow" />
-          <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-        </div>
-      </form>
-    </Modal>
-  )
 }

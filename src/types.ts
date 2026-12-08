@@ -27,6 +27,8 @@ export interface Member {
   joinedAt: number // ms
   leftAt: number | null // ms
   joinCode?: string // proof used when joining; checked by security rules
+  photo?: string | null // small JPEG data URL, set from the user's profile
+  upi?: string | null // UPI ID (name@bank) others can pay, set from the user's profile
 }
 
 export interface Stop {

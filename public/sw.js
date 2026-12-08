@@ -1,4 +1,4 @@
-// TripSplit service worker: makes the app installable and keeps the app shell available offline.
+// Trip Split service worker: makes the app installable and keeps the app shell available offline.
 // It never touches Firestore or Auth traffic (those are cross-origin and handled by the Firebase SDK).
 const CACHE = 'tripsplit-shell-v1'
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png']

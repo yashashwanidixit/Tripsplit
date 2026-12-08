@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+
+# The app screens need a sign-in, so there is nothing for crawlers to index beyond the landing page.
+Disallow: /trip/
+Disallow: /join/

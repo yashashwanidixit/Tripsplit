@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { isAlreadyMember, joinTrip, lookupCode } from '../lib/db'
 import { ErrorBox, Spinner } from '../components/ui'
 
 export default function Join() {
   const { code = '' } = useParams()
-  const { user, name, setName } = useAuth()
+  const { user, name, setName, photo, upi } = useAuth()
+  useDocumentTitle('Join a trip')
   const nav = useNavigate()
   const [info, setInfo] = useState<{ tripId: string; tripName: string } | null | undefined>(undefined)
   const [me, setMe] = useState(name)
@@ -34,7 +36,7 @@ export default function Join() {
     setErr('')
     try {
       setName(me.trim())
-      await joinTrip(code, info.tripId, user!.uid, me.trim())
+      await joinTrip(code, info.tripId, user!.uid, me.trim(), photo, upi)
       nav(`/trip/${info.tripId}`, { replace: true })
     } catch (e) {
       setErr((e as Error).message.includes('permission') ? 'This trip is closed or the invite is no longer valid.' : (e as Error).message)

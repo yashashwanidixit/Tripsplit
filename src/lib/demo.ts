@@ -1,5 +1,5 @@
 import { collection, doc, getDocs, orderBy, query, writeBatch } from 'firebase/firestore'
-import { db } from '../firebase'
+import { db } from '../firestore'
 import { createTrip } from './db'
 import { addDays, today } from './dates'
 import { equalSplit } from './split'
@@ -25,6 +25,8 @@ export async function createDemoTrip(uid: string, myName: string): Promise<strin
   const riya = mem('Riya', noon(start))
   const karan = mem('Karan', noon(start))
   const neha = mem('Neha', noon(day(4)))
+  // A clearly fake UPI ID so the "Pay via UPI" button is visible in the demo without any setup.
+  batch.update(doc(db, 'trips', tripId, 'members', uid), { upi: 'tripsplit.demo@okaxis' })
   const all3 = [uid, riya, karan]
   const all4 = [uid, riya, karan, neha]
 

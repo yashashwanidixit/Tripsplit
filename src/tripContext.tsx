@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Expense, Member, Stop, Trip } from './types'
+import type { PaymentRecord } from './lib/payments'
 import { formatMoney } from './lib/money'
 
 export interface TripData {
@@ -7,6 +8,7 @@ export interface TripData {
   members: Member[]
   stops: Stop[]
   expenses: Expense[]
+  payments: PaymentRecord[] // settlement payments marked as paid
   me: Member
   isAdmin: boolean
   uid: string

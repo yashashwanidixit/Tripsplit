@@ -19,16 +19,16 @@ const STEPS: { icon: LucideIcon; title: string; body: string }[] = [
   { icon: MapIcon, title: 'Create the trip', body: 'Name it, set the dates and the currency. You become the trip admin.' },
   { icon: UserPlus, title: 'Invite your group', body: 'Share a link or a 6-character code. People can join at any point, and their join time is recorded.' },
   { icon: RouteIcon, title: 'Plan and spend', body: 'Build the route together and log expenses as the trip happens. Balances update live.' },
-  { icon: Scale, title: 'Close and settle', body: 'The admin closes the trip. TripSplit shows the analysis and exactly who pays whom.' },
+  { icon: Scale, title: 'Close and settle', body: 'The admin closes the trip. Trip Split shows the analysis and exactly who pays whom.' },
 ]
 
 const FAQ: { q: string; a: string }[] = [
-  { q: 'Is TripSplit free?', a: 'Yes. You can create trips, invite people, track expenses and settle up without paying.' },
+  { q: 'Is Trip Split free?', a: 'Yes. You can create trips, invite people, track expenses and settle up without paying.' },
   { q: 'Do my friends need an account?', a: 'They can sign in with Google or email, or continue as a guest. A guest account lives in one browser, and they can link a real account later from their profile without losing their trips.' },
   { q: 'How does a late joiner get charged?', a: 'Eligibility is by day. Someone who joins on Day 4 is pre-selected only for expenses dated Day 4 or later. The trip admin can explicitly include them in an earlier expense. The same rule applies in reverse for people who leave early.' },
   { q: 'What happens when an amount does not divide evenly?', a: 'Money is stored in whole paise or cents. Any leftover units are given one each to different people, so the shares always add up exactly to the total.' },
   { q: 'Can I use more than one currency?', a: 'Each trip has one base currency, chosen when you create it. There is no currency conversion yet.' },
-  { q: 'Does TripSplit move money?', a: 'No. It works out who should pay whom, using the fewest payments. You pay each other with your usual payment app.' },
+  { q: 'Does Trip Split move money?', a: 'No. It works out who should pay whom, using the fewest payments. You pay each other with your usual payment app.' },
   { q: 'Does it work offline?', a: 'Once installed, the app opens without a connection. Adding expenses and seeing other people\'s changes needs an internet connection.' },
 ]
 
@@ -38,7 +38,7 @@ function HeroPreview() {
     { name: 'Pushkar', mode: Bus }, { name: 'Udaipur' },
   ]
   return (
-    <div className="lp-preview" aria-label="Example of a TripSplit trip">
+    <div className="lp-preview" aria-label="Example of a Trip Split trip">
       <div className="lp-preview-card">
         <div className="row between">
           <div>
@@ -80,9 +80,10 @@ function HeroPreview() {
 export default function Landing() {
   return (
     <div className="lp">
+      <a className="skip-link" href="#main">Skip to main content</a>
       <header className="lp-nav">
         <div className="lp-wrap lp-nav-in">
-          <Link to="/" aria-label="TripSplit home" style={{ textDecoration: 'none' }}><Logo /></Link>
+          <Link to="/" aria-label="Trip Split home" style={{ textDecoration: 'none' }}><Logo /></Link>
           <nav className="lp-links" aria-label="Page sections">
             <a href="#features">Features</a>
             <a href="#how">How it works</a>
@@ -90,23 +91,23 @@ export default function Landing() {
           </nav>
           <span className="grow" />
           <Link className="btn ghost sm" to="/login">Sign in</Link>
-          <Link className="btn sm" to="/login?mode=up">Get started</Link>
+          <Link className="btn sm" to="/demo">Try the demo</Link>
         </div>
       </header>
 
-      <main>
+      <main id="main">
         <section className="lp-hero">
           <div className="lp-wrap lp-hero-grid">
             <div className="lp-hero-copy">
               <span className="lp-eyebrow">Group trips, sorted</span>
               <h1 className="lp-h1">Plan the route together.<br /><span>Settle up fairly.</span></h1>
               <p className="lp-lead">
-                TripSplit keeps your group's multi-stop route and shared expenses in one place. Late joiners only pay for
+                Trip Split keeps your group's multi-stop route and shared expenses in one place. Late joiners only pay for
                 what they were part of, and the final settlement uses the fewest payments.
               </p>
               <div className="lp-cta">
-                <Link className="btn lg" to="/login?mode=up">Get started free <ArrowRight size={18} aria-hidden /></Link>
-                <Link className="btn ghost lg" to="/login">Try it as a guest</Link>
+                <Link className="btn lg" to="/demo">Try the live demo <ArrowRight size={18} aria-hidden /></Link>
+                <Link className="btn ghost lg" to="/login?mode=up">Create a free account</Link>
               </div>
               <ul className="lp-ticks">
                 <li><Check size={15} aria-hidden /> Free to use</li>
@@ -178,7 +179,7 @@ export default function Landing() {
               <span className="lp-eyebrow">Debt simplification</span>
               <h2 className="lp-h2">Fewer payments, not more</h2>
               <p className="lp-sub">
-                When people owe each other in a circle, the debts cancel. TripSplit finds the smallest set of
+                When people owe each other in a circle, the debts cancel. Trip Split finds the smallest set of
                 transfers that settles everyone exactly, so the group makes fewer payments at the end.
               </p>
             </div>
@@ -240,8 +241,8 @@ export default function Landing() {
             <h2>Ready for your next trip?</h2>
             <p>Create a trip, invite your group, and stop doing the maths at the end.</p>
             <div className="lp-cta" style={{ justifyContent: 'center' }}>
-              <Link className="btn lg lp-btn-light" to="/login?mode=up">Get started free <ArrowRight size={18} aria-hidden /></Link>
-              <Link className="btn lg lp-btn-outline" to="/login">Sign in</Link>
+              <Link className="btn lg lp-btn-light" to="/demo">Try the live demo <ArrowRight size={18} aria-hidden /></Link>
+              <Link className="btn lg lp-btn-outline" to="/login?mode=up">Create a free account</Link>
             </div>
           </div>
         </section>

@@ -1,6 +1,6 @@
 {
-  "name": "TripSplit",
-  "short_name": "TripSplit",
+  "name": "Trip Split",
+  "short_name": "Trip Split",
   "description": "Plan multi-stop group trips and settle shared expenses with the fewest payments.",
   "start_url": "/",
   "scope": "/",

@@ -1,13 +1,16 @@
 rules_version = '2';
 
-// TripSplit security rules.
+// Trip Split security rules.
 // - Only trip members can read a trip and its data.
 // - Joining requires a valid join code (a joinCodes/{code} document pointing at the trip).
 // - Admin-only: trip settings, closing the trip, managing members, rotating the join code.
 // - Stops and expenses can be written by any member while the trip is open.
+// - Every write is shape-checked (types, lengths, allowed values), so a modified client
+//   cannot store oversized or malformed data.
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ---------------------------------------------------------------- helpers
     function signedIn() { return request.auth != null; }
     function tripPath(t) { return /databases/$(database)/documents/trips/$(t); }
     function memberPath(t, u) { return /databases/$(database)/documents/trips/$(t)/members/$(u); }
@@ -25,22 +28,86 @@ service cloud.firestore {
     function validCode(t, code) {
       return get(/databases/$(database)/documents/joinCodes/$(code)).data.tripId == t;
     }
+
+    // ------------------------------------------------------- value validators
+    function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function validDay(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function numOrNull(v) { return v == null || v is number; }
+
+    // Profile pictures are small JPEG data URLs made in the browser (see src/lib/image.ts).
+    function validPhoto(p) {
+      return p == null || (p is string && p.size() <= 30000 && p.matches('data:image/jpeg;base64,.*'));
+    }
+    // UPI ID such as name@bank.
+    function validUpi(u) {
+      return u == null || (u is string && u.size() <= 80 && u.matches('^[a-zA-Z0-9._-]{2,64}@[a-zA-Z]{2,32}$'));
+    }
     function fresh(ms) {
       return ms is number
         && ms > request.time.toMillis() - 300000
         && ms < request.time.toMillis() + 300000;
     }
 
+    // ------------------------------------------------------ document validators
+    function validTrip(d) {
+      return str(d.name, 1, 80) && str(d.origin, 1, 80) && str(d.destination, 1, 80)
+        && validDay(d.startDate) && validDay(d.endDate) && d.startDate <= d.endDate
+        && d.currency in ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'THB', 'JPY', 'AUD', 'CAD']
+        && d.status in ['open', 'closed']
+        && str(d.joinCode, 4, 12)
+        && d.createdAt is number;
+    }
+
+    function validMember(d) {
+      return str(d.name, 1, 60)
+        && d.role in ['admin', 'member']
+        && d.joinedAt is number
+        && numOrNull(d.get('leftAt', null))
+        && validPhoto(d.get('photo', null))
+        && validUpi(d.get('upi', null));
+    }
+
+    function validStop(d) {
+      return str(d.name, 1, 80)
+        && d.order is number
+        && d.modeToNext in ['car', 'bus', 'train', 'flight', 'bike', 'walk']
+        && d.notes is string && d.notes.size() <= 500
+        && d.arrival is string && d.arrival.size() <= 40
+        && d.departure is string && d.departure.size() <= 40
+        && numOrNull(d.nights) && (d.nights == null || (d.nights >= 0 && d.nights <= 365))
+        && numOrNull(d.lat) && numOrNull(d.lng)
+        && d.rev is number;
+    }
+
+    // existsAfter() so an expense can be created in the same batch as its payer's member document.
+    function validExpense(t, d) {
+      return str(d.title, 1, 120)
+        && d.amount is int && d.amount > 0 && d.amount <= 1000000000000
+        && d.category in ['stay', 'food', 'transport', 'activities', 'shopping', 'other']
+        && validDay(d.date)
+        && d.paidBy is string && existsAfter(memberPath(t, d.paidBy))
+        && d.splitType in ['equal', 'exact']
+        && d.shares is map && d.shares.size() >= 1 && d.shares.size() <= 100
+        && d.fixed is bool
+        && d.overrides is list && d.overrides.size() <= 100
+        && d.createdAt is number
+        && d.rev is number;
+    }
+
+    // ------------------------------------------------------------------- trips
     match /trips/{t} {
       allow read: if isMember(t);
       allow create: if signedIn()
         && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.status == 'open';
-      allow update: if isAdmin(t) && request.resource.data.createdBy == resource.data.createdBy;
+        && request.resource.data.status == 'open'
+        && validTrip(request.resource.data);
+      allow update: if isAdmin(t)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && validTrip(request.resource.data);
 
       match /members/{m} {
         allow read: if isMember(t);
-        allow create: if signedIn() && (
+        allow create: if signedIn() && validMember(request.resource.data) && (
           // 1. founder becomes admin when creating the trip
           (isFounderBatch(t) && m == request.auth.uid
             && request.resource.data.role == 'admin' && request.resource.data.uid == request.auth.uid)
@@ -56,29 +123,42 @@ service cloud.firestore {
           || (isAdmin(t) && isOpen(t)
             && request.resource.data.uid == null && request.resource.data.role == 'member')
         );
-        allow update: if isAdmin(t)
+        allow update: if (isAdmin(t) && validMember(request.resource.data))
           || (m == request.auth.uid
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leftAt', 'name'])
-              && request.resource.data.name is string
-              && request.resource.data.name.size() > 0
-              && request.resource.data.name.size() <= 60);
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leftAt', 'name', 'photo', 'upi'])
+              && validMember(request.resource.data));
       }
 
       match /stops/{s} {
         allow read: if isMember(t);
-        allow create: if isFounderBatch(t) || (isMember(t) && isOpen(t));
-        allow update, delete: if isMember(t) && isOpen(t);
+        allow create: if validStop(request.resource.data) && (isFounderBatch(t) || (isMember(t) && isOpen(t)));
+        allow update: if isMember(t) && isOpen(t) && validStop(request.resource.data);
+        allow delete: if isMember(t) && isOpen(t);
       }
 
       match /expenses/{e} {
         allow read: if isMember(t);
         allow create: if isMember(t) && isOpen(t)
           && request.resource.data.createdBy == request.auth.uid
-          && request.resource.data.amount is int && request.resource.data.amount > 0;
+          && validExpense(t, request.resource.data);
         allow update: if isMember(t) && isOpen(t)
-          && request.resource.data.amount is int && request.resource.data.amount > 0;
+          && request.resource.data.createdBy == resource.data.createdBy
+          && validExpense(t, request.resource.data);
         allow delete: if isMember(t) && isOpen(t)
           && (isAdmin(t) || resource.data.createdBy == request.auth.uid);
+      }
+
+      // Which planned settlement payments have been marked as paid. Allowed after the trip is closed,
+      // because that is when people actually pay each other.
+      match /payments/{p} {
+        allow read: if isMember(t);
+        allow create, update: if isMember(t)
+          && request.resource.data.keys().hasOnly(['from', 'to', 'amount', 'markedBy', 'paidAt'])
+          && str(request.resource.data.from, 1, 64) && str(request.resource.data.to, 1, 64)
+          && request.resource.data.amount is int && request.resource.data.amount > 0
+          && request.resource.data.markedBy == request.auth.uid
+          && request.resource.data.paidAt is number;
+        allow delete: if isMember(t);
       }
     }
 
@@ -88,8 +168,19 @@ service cloud.firestore {
       allow list: if false;
       allow create: if signedIn()
         && request.resource.data.createdBy == request.auth.uid
+        && str(request.resource.data.tripId, 1, 64)
+        && str(request.resource.data.tripName, 1, 80)
         && (isAdmin(request.resource.data.tripId) || isFounderBatch(request.resource.data.tripId));
       allow delete: if isAdmin(resource.data.tripId);
+    }
+
+    // The user's own profile document (picture and UPI ID).
+    match /users/{u} {
+      allow read: if signedIn() && request.auth.uid == u;
+      allow create, update: if signedIn() && request.auth.uid == u
+        && request.resource.data.keys().hasOnly(['photo', 'upi'])
+        && validPhoto(request.resource.data.get('photo', null))
+        && validUpi(request.resource.data.get('upi', null));
     }
 
     // Per-user list of trips they belong to.
