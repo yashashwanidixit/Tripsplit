@@ -48,7 +48,7 @@ jobs:
 
       - name: Install Chrome for the browser tests
         id: chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2
 
       - name: Browser tests (production build, real security headers, accessibility audit)
         run: npm run test:e2e
