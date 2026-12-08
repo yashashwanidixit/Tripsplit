@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeft } from 'lucide-react'
 import { authMessage, useAuth } from '../auth'
 
 function GoogleMark() {
@@ -14,7 +16,8 @@ function GoogleMark() {
 
 export default function Login() {
   const { google, guest, emailSignIn, emailSignUp, name: savedName } = useAuth()
-  const [mode, setMode] = useState<'in' | 'up'>('in')
+  const [params] = useSearchParams()
+  const [mode, setMode] = useState<'in' | 'up'>(params.get('mode') === 'up' ? 'up' : 'in')
   const [name, setName] = useState(savedName)
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
@@ -35,6 +38,7 @@ export default function Login() {
   return (
     <div className="container auth-wrap" style={{ maxWidth: 420, paddingBottom: 32 }}>
       <div className="stack lg">
+        <Link to="/" className="btn link small" style={{ alignSelf: 'flex-start' }}><ArrowLeft size={14} aria-hidden /> Back to home</Link>
         <div>
           <h1 style={{ fontSize: '1.7rem' }}>{mode === 'in' ? 'Sign in to TripSplit' : 'Create your account'}</h1>
           <p className="muted" style={{ marginTop: 6 }}>

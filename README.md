@@ -10,6 +10,12 @@ Built for the GDG IIT Patna x Hack2Skill "TripSplit" problem statement (`TripSpl
 
 ## Screenshots
 
+Landing page and mobile app screens:
+
+| Landing (desktop) | Landing (mobile) |
+|---|---|
+| ![Landing desktop](docs/screenshots/00-landing-d.png) | ![Landing mobile](docs/screenshots/00-landing-m.png) |
+
 Mobile (the primary target):
 
 | Expenses | Add or edit expense | Route and map |
@@ -34,6 +40,7 @@ Desktop:
 
 ### Core (Section 4 of the problem statement)
 
+- **Landing page:** signed-out visitors see a product page (hero with a sample trip, features, late-joiner and debt-simplification examples, how it works, FAQ). Sign-in is on its own page, `/login`, and `/login?mode=up` opens sign-up.
 - **Trips and groups:** create a trip (name, origin, destination, dates, base currency). Invite by link or 6-character join code. Join time is recorded. Members can be marked as left from a chosen day. Roles: Admin and Member. Several admins are allowed, and the last admin cannot be demoted or removed.
 - **Profile:** tap your avatar in the header to change your display name (it updates in every trip you are in), see how you are signed in, and sign out. Guests can link a Google or email account from there and keep all their trips, since the user id does not change.
 - **Real-time sync:** all data is read through Firestore listeners, so a change by one person shows up on everyone's screen within a moment, no refresh needed.
